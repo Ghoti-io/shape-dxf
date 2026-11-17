@@ -1,0 +1,228 @@
+[
+ {
+  "id": "txt-precision-stops-early",
+  "file": "dxf/text.c",
+  "find": "for (; precision < 17; precision++) {",
+  "replace": "for (; precision < 3; precision++) {",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-exponent-kept",
+  "file": "dxf/text.c",
+  "find": "  int exponent = 0;\n  if (*p) {\n    exponent = atoi(p + 1);\n  }",
+  "replace": "  int exponent = 0;\n  if (*p) {\n    exponent = 0 * atoi(p + 1);\n  }",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-negative-zero-kept",
+  "file": "dxf/text.c",
+  "find": "  if (v == 0.0) {\n    memcpy(out, \"0.0\", 4);\n    return 3;\n  }",
+  "replace": "  if (v == 0.0 && 1.0 / v > 0.0) {\n    memcpy(out, \"0.0\", 4);\n    return 3;\n  }",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-nan-accepted",
+  "file": "dxf/text.c",
+  "find": "  if (!(v - v == 0.0)) {\n    return 0; /* NaN or an infinity */\n  }",
+  "replace": "  if (0) {\n    return 0; /* NaN or an infinity */\n  }",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-locale-point-trusted",
+  "file": "dxf/text.c",
+  "find": "    if (*p >= '0' && *p <= '9' && nd + 1 < sizeof digits) {\n      digits[nd++] = *p;\n    }",
+  "replace": "    if (nd + 1 < sizeof digits) {\n      digits[nd++] = *p;\n    }",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-limit-off-by-one",
+  "file": "dxf/text.c",
+  "find": "if (count > buf->limit - buf->len || buf->len > buf->limit) {",
+  "replace": "if (count >= buf->limit - buf->len || buf->len > buf->limit) {",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-truncate-keeps-failure",
+  "file": "dxf/text.c",
+  "find": "  if (buf->failed == GSHDXF_ERR_LIMIT) {\n    buf->failed = 0;\n  }",
+  "replace": "  if (buf->failed == GSHDXF_ERR_OOM) {\n    buf->failed = 0;\n  }",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-string-newline-kept",
+  "file": "dxf/text.c",
+  "find": "if (*s < 32 || *s == 127) {",
+  "replace": "if (*s < 10 || *s == 127) {",
+  "tests": [
+   "testText"
+  ]
+ },
+ {
+  "id": "txt-fnv-prime",
+  "file": "dxf/text.c",
+  "find": "hash *= 0x100000001b3ull;",
+  "replace": "hash *= 0x100000001b5ull;",
+  "tests": [
+   "testText",
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-inch-code",
+  "file": "dxf/doc.c",
+  "find": "    case GSHSCENE_UNIT_INCH:\n      return 1;",
+  "replace": "    case GSHSCENE_UNIT_INCH:\n      return 4;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-millimetre-code",
+  "file": "dxf/doc.c",
+  "find": "    case GSHSCENE_UNIT_MILLIMETER:\n      return 4;",
+  "replace": "    case GSHSCENE_UNIT_MILLIMETER:\n      return 1;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-measurement-inverted",
+  "file": "dxf/doc.c",
+  "find": "doc->unit == GSHSCENE_UNIT_INCH ? 0 : 1",
+  "replace": "doc->unit == GSHSCENE_UNIT_INCH ? 1 : 0",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-ltype-owner",
+  "file": "dxf/doc.c",
+  "find": "record_begin(b, \"LTYPE\", \"AcDbLinetypeTableRecord\", handle, GSHDXF_H_LTYPE_TABLE);",
+  "replace": "record_begin(b, \"LTYPE\", \"AcDbLinetypeTableRecord\", handle, 0x99);",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-duplicate-handle",
+  "file": "dxf/doc.c",
+  "find": "  record_begin(b, \"BLOCK_RECORD\", \"AcDbBlockTableRecord\", GSHDXF_H_BLOCK_RECORD_PAPER, GSHDXF_H_BLOCK_RECORD_TABLE);",
+  "replace": "  record_begin(b, \"BLOCK_RECORD\", \"AcDbBlockTableRecord\", GSHDXF_H_BLOCK_RECORD_MODEL, GSHDXF_H_BLOCK_RECORD_TABLE);",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-sections-reordered",
+  "file": "dxf/doc.c",
+  "find": "  tables(&head, doc);\n  blocks(&head);",
+  "replace": "  blocks(&head);\n  tables(&head, doc);",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-eof-dropped",
+  "file": "dxf/doc.c",
+  "find": "  gshdxf_tag_begin(b, \"EOF\");",
+  "replace": "",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-extents-sentinel",
+  "file": "dxf/doc.c",
+  "find": "    point3(b, 10, 1e20, 1e20);",
+  "replace": "    point3(b, 10, 0.0, 0.0);",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "doc-write-error-swallowed",
+  "file": "dxf/doc.c",
+  "find": "    result = put(writer, head.data, head.len, hash);",
+  "replace": "    (void)put(writer, head.data, head.len, hash);",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "snk-strict-ignored",
+  "file": "dxf/sink.c",
+  "find": "  if (run->job->request.flags & GSHSCENE_RENDER_STRICT) {\n    memcpy",
+  "replace": "  if (0 && (run->job->request.flags & GSHSCENE_RENDER_STRICT)) {\n    memcpy",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "snk-translucent-group-drawn",
+  "file": "dxf/sink.c",
+  "find": "      if (item->group.opacity != 1.0) {",
+  "replace": "      if (item->group.opacity < 0.0) {",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "snk-stream-only",
+  "file": "dxf/sink.c",
+  "find": "  if (target->kind != GSHSCENE_TARGET_STREAM) {",
+  "replace": "  if (target->kind == 0) {",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "snk-claims-caller-memory",
+  "file": "dxf/sink.c",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_CALLER_MEMORY;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "snk-io-error-lost",
+  "file": "dxf/sink.c",
+  "find": "  if (w != GSHSCENE_OK && (result == GSHSCENE_OK",
+  "replace": "  if (0 && w != GSHSCENE_OK && (result == GSHSCENE_OK",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "snk-hash-not-kept",
+  "file": "dxf/sink.c",
+  "find": "  gshscene_job_set_impl_value(job, hash);",
+  "replace": "  gshscene_job_set_impl_value(job, hash ^ 1);",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "snk-aci-highest-index",
+  "file": "dxf/sink.c",
+  "find": "  for (unsigned i = 1; i < 256; i++) {\n    if (gshdxf_aci_rgb[i] == rgb) {",
+  "replace": "  for (unsigned i = 255; i > 0; i--) {\n    if (gshdxf_aci_rgb[i] == rgb) {",
+  "tests": [
+   "testText"
+  ]
+ }
+]

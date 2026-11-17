@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-only
+#
+# Copyright (C) 2026 Corey Pennycuff
+#
+# This file is part of Ghoti.io Shape DXF.
+#
+# Ghoti.io Shape DXF is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Lesser General Public License version 3 as
+# published by the Free Software Foundation.
+#
+# Show that the oracle can fail: tools/oracle-ezdxf.py must reject three files made from a fixture it accepts (a changed
+# version, a duplicated handle, a truncated file) and must accept the unchanged copy.  A reader that has never been seen
+# to disagree may agree with everything.
+#
+#   usage: check-oracle-fails.sh PYTHON FIXTURE_DIR
+set -eu
+py="$1"
+dir="$2"
+if ! "$py" -c 'import ezdxf' >/dev/null 2>&1; then
+  if [ "${GSHDXF_ORACLE_REQUIRED:-}" = 1 ]; then
+    echo "check-oracle-fails: ezdxf is missing and GSHDXF_ORACLE_REQUIRED=1" >&2
+    exit 1
+  fi
+  echo "check-oracle-fails: SKIPPED (no ezdxf)"
+  exit 0
+fi
+work="$dir/controls"
+rm -rf "$work"
+mkdir -p "$work/ok" "$work/version" "$work/handle" "$work/truncated"
+src="$dir/empty.dxf"
+expect="$dir/empty.expect.json"
+for d in ok version handle truncated; do cp "$expect" "$work/$d/empty.expect.json"; done
+cp "$src" "$work/ok/empty.dxf"
+sed 's/^AC1015$/AC1009/' "$src" > "$work/version/empty.dxf"
+# the model-space block record's handle, 17, becomes the paper-space's, 18, so two records share one
+awk 'BEGIN{n=0} /^17$/ && !done {print "18"; done=1; next} {print}' "$src" > "$work/handle/empty.dxf"
+head -n 120 "$src" > "$work/truncated/empty.dxf"
+"$py" "$(dirname "$0")/oracle-ezdxf.py" "$work/ok" >/dev/null || { echo "check-oracle-fails: the control was rejected" >&2; exit 1; }
+for d in version handle truncated; do
+  if "$py" "$(dirname "$0")/oracle-ezdxf.py" "$work/$d" >/dev/null 2>&1; then
+    echo "check-oracle-fails: the oracle accepted the $d fixture" >&2
+    exit 1
+  fi
+done
+echo "check-oracle-fails: the oracle accepts the control and rejects a changed version, a duplicate handle and a truncated file"

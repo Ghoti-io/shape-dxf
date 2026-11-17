@@ -1,0 +1,7 @@
+Name: Ghoti.io Shape DXF(BRANCH)
+Description: A DXF writer sink for the shape family: scenes become drawing-exchange files.
+Version: (VERSION)
+URL: https://github.com/Ghoti-io/shape-dxf
+Libs: -L(PC_LIB_DIR) -l(SUITE)-(PROJECT)(BRANCH)
+CFlags: -I(PC_INCLUDE_DIR)
+Requires: (REQUIRES)
