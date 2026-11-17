@@ -169,6 +169,21 @@ def check(path, expect):
             problems.append("linetype %r is not in the table" % name)
         else:
             elements = [t.value for t in lt.pattern_tags.tags if t.code == 49]
+            if "ltype_text" in expect:
+                # A complex linetype: the reader knows it as one, carries the text, and its style handle is a style of that name.
+                tags = lt.pattern_tags.tags
+                if not lt.pattern_tags.is_complex_type():
+                    problems.append("the linetype is not complex in the reader")
+                texts = [t.value for t in tags if t.code == 9]
+                if texts != [expect["ltype_text"]]:
+                    problems.append("the linetype's texts are %r, expected %r" % (texts, expect["ltype_text"]))
+                flags = [t.value for t in tags if t.code == 74 and t.value]
+                if flags != [2]:
+                    problems.append("the text element's flags are %r, expected [2]" % (flags,))
+                handles = [t.value for t in tags if t.code == 340]
+                style = [st for st in doc.styles if st.dxf.handle == (handles[0] if handles else None)]
+                if len(style) != 1 or style[0].dxf.name != expect["ltype_style"]:
+                    problems.append("the text's style handle %r does not name style %r" % (handles, expect["ltype_style"]))
             # the model units to DXF units of this fixture are 1 (identity map)
             length = expect["dash_length"]
             on = []

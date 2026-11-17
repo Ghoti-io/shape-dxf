@@ -96,7 +96,7 @@ static void header(Gshdxf_Buf * b, const Gshdxf_Doc * doc) {
   gshdxf_tag_int(b, 62, 256);
   gshdxf_tag_str(b, 9, "$HANDSEED");
   /* Past every handle in the file: the entities', and the records of the layers and linetypes that follow them. */
-  gshdxf_tag_hex(b, 5, doc->next_handle + doc->layer_count + doc->pattern_count);
+  gshdxf_tag_hex(b, 5, doc->next_handle + doc->layer_count + doc->pattern_count + doc->style_count);
   gshdxf_tag_str(b, 9, "$MEASUREMENT");
   gshdxf_tag_int(b, 70, doc->unit == GSHSCENE_UNIT_INCH ? 0 : 1);
   gshdxf_tag_str(b, 9, "$INSUNITS");
@@ -165,17 +165,36 @@ static void tables(Gshdxf_Buf * b, const Gshdxf_Doc * doc) {
   for (size_t i = 0; i < doc->pattern_count; i++) {
     const Gshdxf_Pattern * p = &doc->patterns[i];
     double total = 0.0;
-    for (size_t k = 0; k < p->count; k++) {
-      total += p->elements[k] < 0.0 ? -p->elements[k] : p->elements[k];
+    size_t count = p->parts ? p->part_count : p->count;
+    for (size_t k = 0; k < count; k++) {
+      double len = p->parts ? p->parts[k].length : p->elements[k];
+      total += len < 0.0 ? -len : len;
     }
     record_begin(b, "LTYPE", "AcDbLinetypeTableRecord", doc->next_handle + doc->layer_count + i, GSHDXF_H_LTYPE_TABLE);
     gshdxf_tag_str(b, 2, p->name);
     gshdxf_tag_int(b, 70, 0);
-    gshdxf_tag_str(b, 3, "");
+    gshdxf_tag_str(b, 3, p->description ? p->description : "");
     gshdxf_tag_int(b, 72, 65);
-    gshdxf_tag_int(b, 73, (long long)p->count);
+    gshdxf_tag_int(b, 73, (long long)count);
     gshdxf_tag_real(b, 40, total);
-    for (size_t k = 0; k < p->count; k++) {
+    for (size_t k = 0; p->parts && k < count; k++) {
+      const Gshdxf_Part * e = &p->parts[k];
+      gshdxf_tag_real(b, 49, e->text ? 0.0 : e->length);
+      if (!e->text) {
+        gshdxf_tag_int(b, 74, 0);
+        continue;
+      }
+      gshdxf_tag_int(b, 74, 2 | (e->absolute ? 1 : 0));
+      gshdxf_tag_int(b, 75, 0);
+      gshdxf_tag_hex(b, 340, e->style == SIZE_MAX ? GSHDXF_H_STYLE_STANDARD
+                                                  : doc->next_handle + doc->layer_count + doc->pattern_count + e->style);
+      gshdxf_tag_real(b, 46, e->scale);
+      gshdxf_tag_real(b, 50, e->rotation);
+      gshdxf_tag_real(b, 44, e->x);
+      gshdxf_tag_real(b, 45, e->y);
+      gshdxf_tag_str(b, 9, e->string);
+    }
+    for (size_t k = 0; !p->parts && k < p->count; k++) {
       gshdxf_tag_real(b, 49, p->elements[k]);
       gshdxf_tag_int(b, 74, 0);
     }
@@ -192,7 +211,7 @@ static void tables(Gshdxf_Buf * b, const Gshdxf_Doc * doc) {
   }
   gshdxf_tag_begin(b, "ENDTAB");
 
-  table_begin(b, "STYLE", GSHDXF_H_STYLE_TABLE, 1);
+  table_begin(b, "STYLE", GSHDXF_H_STYLE_TABLE, 1 + (long long)doc->style_count);
   record_begin(b, "STYLE", "AcDbTextStyleTableRecord", GSHDXF_H_STYLE_STANDARD, GSHDXF_H_STYLE_TABLE);
   gshdxf_tag_str(b, 2, "Standard");
   gshdxf_tag_int(b, 70, 0);
@@ -203,6 +222,20 @@ static void tables(Gshdxf_Buf * b, const Gshdxf_Doc * doc) {
   gshdxf_tag_real(b, 42, 2.5);
   gshdxf_tag_str(b, 3, "txt");
   gshdxf_tag_str(b, 4, "");
+  /* The text styles the linetypes' texts name: the same record as Standard's under their own names. */
+  for (size_t i = 0; i < doc->style_count; i++) {
+    record_begin(b, "STYLE", "AcDbTextStyleTableRecord", doc->next_handle + doc->layer_count + doc->pattern_count + i,
+        GSHDXF_H_STYLE_TABLE);
+    gshdxf_tag_str(b, 2, doc->styles[i]);
+    gshdxf_tag_int(b, 70, 0);
+    gshdxf_tag_real(b, 40, 0.0);
+    gshdxf_tag_real(b, 41, 1.0);
+    gshdxf_tag_real(b, 50, 0.0);
+    gshdxf_tag_int(b, 71, 0);
+    gshdxf_tag_real(b, 42, 2.5);
+    gshdxf_tag_str(b, 3, "txt");
+    gshdxf_tag_str(b, 4, "");
+  }
   gshdxf_tag_begin(b, "ENDTAB");
 
   table_begin(b, "VIEW", GSHDXF_H_VIEW_TABLE, 0);

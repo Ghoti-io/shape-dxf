@@ -110,12 +110,28 @@ enum {
   GSHDXF_H_FIRST_ENTITY = 0x100
 };
 
-/** A linetype the entities name: a dash pattern in DXF units (positive a dash, negative a space), named by its content. */
+/** One element of a complex linetype, in DXF units: a dash, a space or a dot, or a text along the line. */
+typedef struct Gshdxf_Part {
+  int text;               ///< 1: a text element; 0: a length.
+  double length;          ///< A length: positive a dash, negative a space, 0 a dot; 0 for a text.
+  const char * string;    ///< A text's string (UTF-8, borrowed from the linetype resource).
+  size_t style;           ///< A text's style: an index in the document's text styles, SIZE_MAX for "Standard".
+  int absolute;           ///< The rotation is relative to the x axis, not to the line.
+  double scale, rotation, x, y; ///< Group 46, 50, 44 and 45 as the file states them.
+} Gshdxf_Part;
+
+/**
+ * A linetype the entities name, named by its content.  Simple: a dash pattern in DXF units (positive a dash, negative a space),
+ * "D" and the key in 16 hex digits.  Complex (`parts`): a linetype resource's elements, named by the resource, with text.
+ */
 typedef struct Gshdxf_Pattern {
-  uint64_t key;      ///< FNV-1a 64 of the elements' bits.
+  uint64_t key;      ///< FNV-1a 64 of the elements' bits (and, for a complex one, its strings).
   double * elements;
   size_t count;
-  char name[24];     ///< "D" and the key in 16 hex digits.
+  Gshdxf_Part * parts;     ///< NULL for a simple pattern.
+  size_t part_count;
+  const char * description; ///< A complex pattern's description (borrowed), or NULL.
+  char name[272];
 } Gshdxf_Pattern;
 
 /** What the document needs to know beyond its entities. */
@@ -125,6 +141,8 @@ typedef struct Gshdxf_Doc {
   size_t layer_count;
   const Gshdxf_Pattern * patterns; ///< The linetypes the entities name, in order of first use.
   size_t pattern_count;
+  const char * const * styles; ///< The text styles the linetypes name (besides "Standard"), in order of first use.
+  size_t style_count;
   int extents_empty;        ///< No entity: $EXTMIN and $EXTMAX stay at DXF's "none" values.
   double min[2];            ///< The extents of what was written, DXF space.
   double max[2];
@@ -164,6 +182,9 @@ typedef struct Gshdxf_Run {
   Gshdxf_Pattern * patterns;
   size_t pattern_count;
   size_t pattern_capacity;
+  const char ** styles;   ///< The text styles the complex linetypes name, besides "Standard", in order of first use (borrowed).
+  size_t style_count;
+  size_t style_capacity;
   int extents_empty;
   double min[2];
   double max[2];
@@ -189,8 +210,20 @@ GSHSCENE_Result gshdxf_run_layer(Gshdxf_Run * run, int32_t layer);
  * registered once by content.  @p name receives its name.  ::GSHSCENE_ERR_OOM on failure.
  */
 GSHSCENE_Result gshdxf_run_pattern(Gshdxf_Run * run, const double * elements, size_t count, const char ** name);
+/**
+ * A complex linetype: @p parts (@p count of them, whose text `style` fields hold *no* index yet: @p style_names gives each part's
+ * style name) registered once by content; the strings stay borrowed.  The name is the resource's, made safe and unique.
+ */
+GSHSCENE_Result gshdxf_run_complex_pattern(Gshdxf_Run * run, const char * name, const char * description,
+    const Gshdxf_Part * parts, const char * const * style_names, size_t count, const char ** out_name);
+/** Free what a pattern owns. */
+void gshdxf_run_pattern_free(const GSHSCENE_Allocator * a, Gshdxf_Pattern * p);
+/** Drop the text styles registered after the first @p mark. */
+void gshdxf_run_style_truncate(Gshdxf_Run * run, size_t mark);
 /** Drop the linetypes registered after the first @p mark: a stroke that is not written leaves none behind. */
 void gshdxf_run_pattern_truncate(Gshdxf_Run * run, size_t mark);
+/** Whether the stroke style @p style names a linetype that carries text or shapes (which no expansion can draw). */
+int gshdxf_style_complex(const GSHSCENE_Resource * style);
 /** Grow the extents by a point of DXF space. */
 void gshdxf_run_extend(Gshdxf_Run * run, double x, double y);
 

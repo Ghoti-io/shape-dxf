@@ -159,6 +159,8 @@ static const double * dash_expect_dashes = NULL;
 static size_t dash_expect_count = 0;
 static double dash_expect_offset = 0.0;
 static double dash_expect_length = 0.0;
+static const char * ltype_expect_text = NULL;  /* a complex linetype: the text its element must carry */
+static const char * ltype_expect_style = NULL; /* and the text style it names */
 
 static int stroke(Fixture * f, const GSHSCENE_Resource * line, const GSHSCENE_Resource * st) {
   GSHSCENE_Paint paint;
@@ -389,6 +391,9 @@ static int emit_kind(const char * dir, const char * name, Fixture * f, const GSH
       fprintf(out, "%s[%.17g, %.17g]", i ? ", " : "", d.iv[i][0], d.iv[i][1]);
     }
     fputs("], ", out);
+    if (ltype_expect_text) {
+      fprintf(out, "\"ltype_text\": \"%s\", \"ltype_style\": \"%s\", ", ltype_expect_text, ltype_expect_style);
+    }
   }
   fputs("\"probes\": ", out);
   if (line && fill && hatch_expect) {
@@ -516,6 +521,60 @@ int main(int argc, char ** argv) {
       ok = stroke(&f, line, style_resource) &&
           emit(dir, "dashed", &f, line, plain, GSHSCENE_UNIT_MILLIMETER, 4, -3, -15, 33, 3, xy, 3);
       dash_expect_dashes = NULL;
+    }
+    fixture_end(&f);
+  }
+  /* A linetype that carries a text: the file's complex linetype must read back in the reader with its text and its style, and
+   * draw where the lowered dashes (the same linetype's pen-down lengths) are. */
+  {
+    static const double xy[] = {0, 0, 30, 0, 30, 12};
+    GSHSCENE_Linetype_Element els[5];
+    memset(els, 0, sizeof els);
+    els[0].kind = GSHSCENE_LINETYPE_DASH;
+    els[0].length = 4.0;
+    els[1].kind = GSHSCENE_LINETYPE_SPACE;
+    els[1].length = 2.0;
+    els[2].kind = GSHSCENE_LINETYPE_TEXT;
+    els[2].text = "AB";
+    els[2].style = "Stamp";
+    els[2].scale = 0.8;
+    els[2].offset_x = -0.4;
+    els[2].offset_y = -0.3;
+    els[3].kind = GSHSCENE_LINETYPE_DASH;
+    els[3].length = 1.0;
+    els[4].kind = GSHSCENE_LINETYPE_SPACE;
+    els[4].length = 2.0;
+    GSHSCENE_Linetype lt;
+    lt.name = "MARKED";
+    lt.description = "dashes with a stamp";
+    lt.element_count = 5;
+    lt.elements = els;
+    const GSHSCENE_Resource * lt_resource = NULL;
+    ok = fixture_begin(&f) && ok;
+    const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
+    GSHSCENE_Stroke_Style st;
+    gshscene_stroke_style_init(&st);
+    st.width = 1.0;
+    const GSHSCENE_Resource * style_resource = NULL;
+    ok = ok && gshscene_store_intern_linetype(f.store, &lt, &lt_resource) == GSHSCENE_OK;
+    st.linetype = lt_resource;
+    ok = ok && gshscene_store_intern_stroke_style(f.store, &st, &style_resource) == GSHSCENE_OK;
+    if (ok) {
+      keep(&f, lt_resource);
+      keep(&f, style_resource);
+      GSHSCENE_Stroke_Style lowered;
+      ok = gshscene_resource_stroke_style(style_resource, &lowered) == GSHSCENE_OK;
+      dash_expect_dashes = lowered.dashes;
+      dash_expect_count = lowered.dash_count;
+      dash_expect_offset = lowered.dash_offset;
+      dash_expect_length = 42.0;
+      ltype_expect_text = "AB";
+      ltype_expect_style = "Stamp";
+      const GSHSCENE_Resource * plain = style(&f, 1.0, NULL);
+      ok = ok && stroke(&f, line, style_resource) &&
+          emit(dir, "complex-linetype", &f, line, plain, GSHSCENE_UNIT_MILLIMETER, 4, -3, -15, 33, 3, xy, 3);
+      dash_expect_dashes = NULL;
+      ltype_expect_text = NULL;
     }
     fixture_end(&f);
   }

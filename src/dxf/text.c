@@ -195,17 +195,52 @@ void gshdxf_tag_real(Gshdxf_Buf * buf, int c, double value) {
   gshdxf_buf_append(buf, text, n);
 }
 
+/** Decode one UTF-8 sequence at @p s: its code point and length; U+FFFD and 1 for a byte that does not start a valid one. */
+static uint32_t utf8_next(const unsigned char * s, size_t * length) {
+  *length = 1;
+  if (s[0] < 0xc2 || s[0] > 0xf4) {
+    return 0xfffd;
+  }
+  size_t n = s[0] < 0xe0 ? 2 : s[0] < 0xf0 ? 3 : 4;
+  uint32_t cp = n == 2 ? s[0] & 0x1fu : n == 3 ? s[0] & 0x0fu : s[0] & 0x07u;
+  for (size_t i = 1; i < n; i++) {
+    if ((s[i] & 0xc0u) != 0x80u) {
+      return 0xfffd;
+    }
+    cp = (cp << 6) | (s[i] & 0x3fu);
+  }
+  if ((n == 3 && (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff))) || (n == 4 && (cp < 0x10000 || cp > 0x10ffff))) {
+    return 0xfffd;
+  }
+  *length = n;
+  return cp;
+}
+
+static void put_u(Gshdxf_Buf * buf, uint32_t unit) {
+  char esc[12];
+  int n = snprintf(esc, sizeof esc, "\\U+%04X", (unsigned)unit);
+  gshdxf_buf_append(buf, esc, (size_t)n);
+}
+
 void gshdxf_tag_str(Gshdxf_Buf * buf, int c, const char * value) {
   code(buf, c);
-  for (const unsigned char * s = (const unsigned char *)value; *s; s++) {
+  for (const unsigned char * s = (const unsigned char *)value; *s;) {
     if (*s < 32 || *s == 127) {
       gshdxf_buf_append(buf, "_", 1);
+      s++;
     } else if (*s > 126) {
-      char esc[12];
-      int n = snprintf(esc, sizeof esc, "\\U+%04X", (unsigned)*s);
-      gshdxf_buf_append(buf, esc, (size_t)n);
+      size_t n;
+      uint32_t cp = utf8_next(s, &n);
+      if (cp >= 0x10000) { /* a code point past the plane: as the surrogate pair a reader of \U+XXXX joins */
+        put_u(buf, 0xd800u + ((cp - 0x10000u) >> 10));
+        put_u(buf, 0xdc00u + ((cp - 0x10000u) & 0x3ffu));
+      } else {
+        put_u(buf, cp);
+      }
+      s += n;
     } else {
       gshdxf_buf_append(buf, (const char *)s, 1);
+      s++;
     }
   }
   gshdxf_buf_append(buf, "\n", 1);

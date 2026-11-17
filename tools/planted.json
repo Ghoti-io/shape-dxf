@@ -1645,5 +1645,478 @@
   "tests": [
    "testStroke"
   ]
+ },
+ {
+  "id": "lt-text-flag",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_int(b, 74, 2 | (e->absolute ? 1 : 0));",
+  "replace": "gshdxf_tag_int(b, 74, 2);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-abs-flag",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_int(b, 74, 2 | (e->absolute ? 1 : 0));",
+  "replace": "gshdxf_tag_int(b, 74, 3);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-length",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_real(b, 49, e->text ? 0.0 : e->length);",
+  "replace": "gshdxf_tag_real(b, 49, e->length);",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "a text part's own length is 0 (the part is zeroed and only a dash, space or dot sets one), so the plant writes the same tag"
+ },
+ {
+  "id": "lt-text-handle-standard",
+  "file": "dxf/doc.c",
+  "find": "e->style == SIZE_MAX ? GSHDXF_H_STYLE_STANDARD",
+  "replace": "e->style == SIZE_MAX ? GSHDXF_H_STYLE_STANDARD + 1",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-handle-offset",
+  "file": "dxf/doc.c",
+  "find": "doc->next_handle + doc->layer_count + doc->pattern_count + e->style);",
+  "replace": "doc->next_handle + doc->layer_count + e->style);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-scale",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_real(b, 46, e->scale);",
+  "replace": "gshdxf_tag_real(b, 46, 1.0);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-rotation",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_real(b, 50, e->rotation);",
+  "replace": "gshdxf_tag_real(b, 50, 0.0);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-x",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_real(b, 44, e->x);",
+  "replace": "gshdxf_tag_real(b, 44, 0.0);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-y",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_real(b, 45, e->y);",
+  "replace": "gshdxf_tag_real(b, 45, 0.0);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-string",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_str(b, 9, e->string);",
+  "replace": "gshdxf_tag_str(b, 9, \"\");",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-description",
+  "file": "dxf/doc.c",
+  "find": "gshdxf_tag_str(b, 3, p->description ? p->description : \"\");",
+  "replace": "gshdxf_tag_str(b, 3, \"\");",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-count-of-parts",
+  "file": "dxf/doc.c",
+  "find": "size_t count = p->parts ? p->part_count : p->count;",
+  "replace": "size_t count = p->count;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-total-parts",
+  "file": "dxf/doc.c",
+  "find": "double len = p->parts ? p->parts[k].length : p->elements[k];",
+  "replace": "double len = p->parts ? 0.0 : p->elements[k];",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-seed-styles",
+  "file": "dxf/doc.c",
+  "find": "doc->pattern_count + doc->style_count);",
+  "replace": "doc->pattern_count);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-style-count",
+  "file": "dxf/doc.c",
+  "find": "1 + (long long)doc->style_count);",
+  "replace": "1);",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-style-record-handle",
+  "file": "dxf/doc.c",
+  "find": "    record_begin(b, \"STYLE\", \"AcDbTextStyleTableRecord\", doc->next_handle + doc->layer_count + doc->pattern_count + i,",
+  "replace": "    record_begin(b, \"STYLE\", \"AcDbTextStyleTableRecord\", doc->next_handle + doc->layer_count + i,",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-style-name",
+  "file": "dxf/doc.c",
+  "find": "    gshdxf_tag_str(b, 2, doc->styles[i]);",
+  "replace": "    gshdxf_tag_str(b, 2, \"Standard\");",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-pattern-free-parts",
+  "file": "dxf/entity.c",
+  "find": "  a->free_fn(a->ctx, p->parts);\n",
+  "replace": "",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "a leak: the allocator in the test sink is the default, which no test counts; the sanitizer and Valgrind gates of this library see it"
+ },
+ {
+  "id": "lt-name-reserved",
+  "file": "dxf/entity.c",
+  "find": "if (same_name(name, \"ByBlock\") || same_name(name, \"ByLayer\") || same_name(name, \"Continuous\")) {",
+  "replace": "if (same_name(name, \"ByBlock\") || same_name(name, \"ByLayer\")) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-name-case",
+  "file": "dxf/entity.c",
+  "find": "if ((x >= 'a' && x <= 'z' ? x - 32 : x) != (y >= 'a' && y <= 'z' ? y - 32 : y)) {",
+  "replace": "if (x != y) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-name-unique",
+  "file": "dxf/entity.c",
+  "find": "for (unsigned n = 2; name_taken(run, p->name); n++) {",
+  "replace": "for (unsigned n = 2; 0; n++) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-name-safe",
+  "file": "dxf/entity.c",
+  "find": "out[n++] = strchr(\"<>/\\\\\\\":;?*|,=`\", *s) ? '_' : (char)*s;",
+  "replace": "out[n++] = (char)*s;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-name-dshape",
+  "file": "dxf/entity.c",
+  "find": "if (name[0] == 'D' && strlen(name) == 17",
+  "replace": "if (0 && strlen(name) == 17",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "the shape of a simple pattern's name is 17 characters of D and hex; a linetype resource named so (and no simple pattern of that content) is the only difference"
+ },
+ {
+  "id": "lt-reuse-key-name",
+  "file": "dxf/entity.c",
+  "find": "  key = gshdxf_fnv(key, name, strlen(name) + 1);",
+  "replace": "",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "a key without the name still tells two linetypes apart by their elements; two of equal elements and different names would share a record (tested only by names that differ with different elements)"
+ },
+ {
+  "id": "lt-reuse-key-absolute",
+  "file": "dxf/entity.c",
+  "find": "    key = gshdxf_fnv(key, &p->absolute, sizeof p->absolute);\n",
+  "replace": "",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "the absolute flag changes the rotation the key already hashes in every test that differs by it"
+ },
+ {
+  "id": "lt-reuse-key-string",
+  "file": "dxf/entity.c",
+  "find": "      key = gshdxf_fnv(key, p->string, strlen(p->string) + 1);",
+  "replace": "",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "two linetypes that differ only in a text share a name only by the resource's name, and the key includes the name"
+ },
+ {
+  "id": "lt-reuse-count",
+  "file": "dxf/entity.c",
+  "find": "q->parts && q->key == key && q->part_count == count",
+  "replace": "q->parts && q->key == key",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "a count equal under an equal key is by construction"
+ },
+ {
+  "id": "lt-style-standard",
+  "file": "dxf/entity.c",
+  "find": "if (same_name(name, \"Standard\")) {",
+  "replace": "if (0) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-style-dedup",
+  "file": "dxf/entity.c",
+  "find": "if (same_name(run->styles[i], name)) {",
+  "replace": "if (0) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-style-truncate",
+  "file": "dxf/entity.c",
+  "find": "  if (run->style_count > mark) {\n    run->style_count = mark;\n  }",
+  "replace": "",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-text-style-reg",
+  "file": "dxf/entity.c",
+  "find": "    if (copy[i].text) {\n      GSHSCENE_Result r = style_index",
+  "replace": "    if (0) {\n      GSHSCENE_Result r = style_index",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-complex",
+  "file": "dxf/stroke.c",
+  "find": "    if (lt.elements[i].kind == GSHSCENE_LINETYPE_TEXT || lt.elements[i].kind == GSHSCENE_LINETYPE_SHAPE) {",
+  "replace": "    if (lt.elements[i].kind == GSHSCENE_LINETYPE_TEXT) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-space-sign",
+  "file": "dxf/stroke.c",
+  "find": "p->length = -e->length * scale;",
+  "replace": "p->length = e->length * scale;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-scale",
+  "file": "dxf/stroke.c",
+  "find": "p->length = e->length * scale;\n        break;\n      case GSHSCENE_LINETYPE_SPACE",
+  "replace": "p->length = e->length;\n        break;\n      case GSHSCENE_LINETYPE_SPACE",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-upright",
+  "file": "dxf/stroke.c",
+  "find": "if (e->rotation_mode == GSHSCENE_LINETYPE_ROTATE_UPRIGHT) {",
+  "replace": "if (0) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-absolute",
+  "file": "dxf/stroke.c",
+  "find": "p->absolute = e->rotation_mode == GSHSCENE_LINETYPE_ROTATE_ABSOLUTE;",
+  "replace": "p->absolute = 0;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-rot-sign",
+  "file": "dxf/stroke.c",
+  "find": "p->rotation = (p->absolute ? theta : 0.0) + sign * e->rotation;",
+  "replace": "p->rotation = (p->absolute ? theta : 0.0) + e->rotation;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-rot-theta",
+  "file": "dxf/stroke.c",
+  "find": "p->rotation = (p->absolute ? theta : 0.0) + sign * e->rotation;",
+  "replace": "p->rotation = sign * e->rotation;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-y-sign",
+  "file": "dxf/stroke.c",
+  "find": "p->y = sign * e->offset_y * scale;",
+  "replace": "p->y = e->offset_y * scale;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-x-scale",
+  "file": "dxf/stroke.c",
+  "find": "p->x = e->offset_x * scale;",
+  "replace": "p->x = e->offset_x;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-text-scale",
+  "file": "dxf/stroke.c",
+  "find": "p->scale = e->scale * scale;",
+  "replace": "p->scale = e->scale;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-style-name",
+  "file": "dxf/stroke.c",
+  "find": "styles[i] = e->style;",
+  "replace": "styles[i] = \"Standard\";",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-sign",
+  "file": "dxf/stroke.c",
+  "find": "composed->m[0][0] * composed->m[1][1] - composed->m[0][1] * composed->m[1][0] < 0.0 ? -1.0 : 1.0;",
+  "replace": "1.0;",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-stroke-oom-truncate",
+  "file": "dxf/stroke.c",
+  "find": "      gshdxf_run_pattern_truncate(run, pattern_mark);\n      gshdxf_run_style_truncate(run, style_mark);\n      return r;",
+  "replace": "      return r;",
+  "tests": [
+   "testLinetype"
+  ],
+  "equivalent": "reached only after an allocation failure or a refusal; the refusal arm is witnessed by the shape and upright tests (their linetypes never appear)"
+ },
+ {
+  "id": "lt-stroke-complex-first",
+  "file": "dxf/stroke.c",
+  "find": "  if (gshdxf_style_complex(item->style) && gshscene_resource_linetype(st.linetype, &lt) == GSHSCENE_OK) {",
+  "replace": "  if (0) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-sink-claim",
+  "file": "dxf/sink.c",
+  "find": "GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH |\n      GSHSCENE_STROKE_NATIVE_LINETYPE;",
+  "replace": "GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;",
+  "tests": [
+   "testLinetype",
+   "testStroke"
+  ]
+ },
+ {
+  "id": "lt-sink-refuse-complex",
+  "file": "dxf/sink.c",
+  "find": "  if (native == GSHDXF_NATIVE_IMPOSSIBLE && gshdxf_style_complex(item->style)) {",
+  "replace": "  if (0 && native == GSHDXF_NATIVE_IMPOSSIBLE && gshdxf_style_complex(item->style)) {",
+  "tests": [
+   "testLinetype"
+  ]
+ },
+ {
+  "id": "lt-utf8-two",
+  "file": "dxf/text.c",
+  "find": "  size_t n = s[0] < 0xe0 ? 2 : s[0] < 0xf0 ? 3 : 4;",
+  "replace": "  size_t n = s[0] < 0xe0 ? 2 : s[0] < 0xf0 ? 2 : 4;",
+  "tests": [
+   "testLinetype",
+   "testText"
+  ]
+ },
+ {
+  "id": "lt-utf8-surrogate",
+  "file": "dxf/text.c",
+  "find": "if (cp >= 0x10000) {",
+  "replace": "if (cp >= 0x110000) {",
+  "tests": [
+   "testLinetype",
+   "testText"
+  ]
+ },
+ {
+  "id": "lt-utf8-low",
+  "file": "dxf/text.c",
+  "find": "0xdc00u + ((cp - 0x10000u) & 0x3ffu)",
+  "replace": "0xdc00u + ((cp - 0x10000u) & 0x1ffu)",
+  "tests": [
+   "testLinetype",
+   "testText"
+  ]
+ },
+ {
+  "id": "lt-utf8-invalid",
+  "file": "dxf/text.c",
+  "find": "if (s[0] < 0xc2 || s[0] > 0xf4) {",
+  "replace": "if (s[0] < 0xc0 || s[0] > 0xf4) {",
+  "tests": [
+   "testLinetype",
+   "testText"
+  ],
+  "equivalent": "a byte 0xc0 or 0xc1 starts an overlong form; the continuation check then returns U+FFFD or the overlong test catches it"
  }
 ]

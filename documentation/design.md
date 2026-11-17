@@ -2,7 +2,7 @@
 
 **Status:** the document frame, the sink's caps and refusals, strokes written as `LWPOLYLINE`s (constant widths, width
 profiles and dashes), strokes no polyline states (written as their expansion), fills written as `HATCH` entities and hatch
-paints written as pattern hatches are implemented. Complex linetypes follow, described below as they land.
+paints written as pattern hatches and linetypes that carry text are implemented.
 
 A writer sink of `shape-scene`'s sink contract: it receives a closed list's geometry in model space with its curves
 intact (S16), composes the maps itself and writes DXF entities, not pixels. What a DXF file can say, it says exactly.
@@ -101,6 +101,33 @@ piece is one HATCH** of one polygonal loop, every one checked simple. A **transl
 limit is `RESOURCE_LIMIT`. Nothing of a refused stroke is written. Oracle: round joins and caps, a cubic, dashes with
 round caps and a device width are read back through ezdxf (each hatch its own odd-parity fill, the drawing their union)
 against probes of the same expansion; the control moves one vertex and is rejected.
+
+## Linetypes with text
+
+The caps also claim `LINETYPE`. A stroke whose style names a linetype resource is drawn, when a polyline states it, as the same
+`LWPOLYLINE`s naming an `LTYPE` record that has the resource's elements in order: a dash is a positive length, a space a negative
+one, a dot a zero, and a text a zero-length element (group 74 bit 2) with its string (9), scale (46), rotation (50), offsets
+(44, 45) and the handle (340) of a `STYLE` record of the name its element gives. Lengths, scales and offsets are scaled by the
+composed map's scale. The record's name is the resource's, with the characters a table name cannot hold made `_`, and made
+unique among the file's linetypes (case blind, and never `ByBlock`, `ByLayer`, `Continuous` or the shape of a pattern's
+`D<hex>` name) by a numeric suffix; equal content is one record, and a name two different linetypes share names the first one
+as it is. A linetype of dashes alone is the ordinary dash pattern: it is lowered by the scene and written as any array.
+
+The scene's y axis points down and DXF's up, so under a reflecting map the file's relative rotation is the opposite of the
+element's and its y offset changes sign; an absolute rotation adds the map's own rotation (the angle of the image of the x axis).
+A text style with a name other than `Standard` gets a `STYLE` record of its own (case blind), with no font file of its own, so a
+reader falls back as it does for any style whose font is missing; the handle seed is past all of them.
+
+**Refused, never drawn without its text** (`STROKE_STYLE`, by the sink while drawing): a stroke whose linetype has a **shape**
+element (a DXF shape element is a number in a font file this sink does not read), an **upright** text (a DXF linetype states a
+relative or an absolute rotation, not "keep readable"), a number the map's scale takes out of range, and any stroke that has
+text but cannot be written as a polyline (a round join, an anisotropic pen, a corner past the miter limit): an expansion would
+draw the stroke without the text, so there is none. Nothing of a refused stroke stays, its linetype and styles included.
+Text strings are decoded from UTF-8 and written as `\U+XXXX` escapes (a code point past the plane as its surrogate pair, a
+byte that is no UTF-8 as U+FFFD); this holds for every string the writer emits.
+
+Oracle: ezdxf reads the complex linetype as complex, with its text, the text element's flags and a style handle that names the
+style given, and the pattern's dashes are the scene's; controls change the text and the style handle and are rejected.
 
 ## Fills
 

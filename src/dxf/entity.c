@@ -87,6 +87,7 @@ GSHSCENE_Result gshdxf_run_pattern(Gshdxf_Run * run, const double * elements, si
   }
   memcpy(copy, elements, count * sizeof *copy);
   Gshdxf_Pattern * p = &run->patterns[run->pattern_count++];
+  memset(p, 0, sizeof *p);
   p->key = key;
   p->elements = copy;
   p->count = count;
@@ -95,11 +96,150 @@ GSHSCENE_Result gshdxf_run_pattern(Gshdxf_Run * run, const double * elements, si
   return GSHSCENE_OK;
 }
 
+void gshdxf_run_pattern_free(const GSHSCENE_Allocator * a, Gshdxf_Pattern * p) {
+  a->free_fn(a->ctx, p->elements);
+  a->free_fn(a->ctx, p->parts);
+}
+
 void gshdxf_run_pattern_truncate(Gshdxf_Run * run, size_t mark) {
-  const GSHSCENE_Allocator * a = &run->sink->alloc;
   while (run->pattern_count > mark) {
-    a->free_fn(a->ctx, run->patterns[--run->pattern_count].elements);
+    gshdxf_run_pattern_free(&run->sink->alloc, &run->patterns[--run->pattern_count]);
   }
+}
+
+void gshdxf_run_style_truncate(Gshdxf_Run * run, size_t mark) {
+  if (run->style_count > mark) {
+    run->style_count = mark;
+  }
+}
+
+static int same_name(const char * a, const char * b) {
+  for (; *a && *b; a++, b++) {
+    unsigned char x = (unsigned char)*a, y = (unsigned char)*b;
+    if ((x >= 'a' && x <= 'z' ? x - 32 : x) != (y >= 'a' && y <= 'z' ? y - 32 : y)) {
+      return 0;
+    }
+  }
+  return *a == *b;
+}
+
+/** A name a table can hold: the characters DXF forbids in one become '_'. */
+static void safe_name(char * out, size_t size, const char * name) {
+  size_t n = 0;
+  for (const unsigned char * s = (const unsigned char *)name; *s && n + 1 < size; s++) {
+    out[n++] = strchr("<>/\\\":;?*|,=`", *s) ? '_' : (char)*s;
+  }
+  out[n] = '\0';
+}
+
+/** The index of the text style @p name in the document's, registering it; SIZE_MAX for "Standard". */
+static GSHSCENE_Result style_index(Gshdxf_Run * run, const char * name, size_t * out) {
+  if (same_name(name, "Standard")) {
+    *out = SIZE_MAX;
+    return GSHSCENE_OK;
+  }
+  for (size_t i = 0; i < run->style_count; i++) {
+    if (same_name(run->styles[i], name)) {
+      *out = i;
+      return GSHSCENE_OK;
+    }
+  }
+  if (run->style_count == run->style_capacity) {
+    size_t cap = run->style_capacity ? run->style_capacity * 2 : 4;
+    const char ** grown = run->sink->alloc.realloc_fn(run->sink->alloc.ctx, (void *)run->styles, cap * sizeof *grown);
+    if (!grown) {
+      return GSHSCENE_ERR_OOM;
+    }
+    run->styles = grown;
+    run->style_capacity = cap;
+  }
+  run->styles[run->style_count] = name;
+  *out = run->style_count++;
+  return GSHSCENE_OK;
+}
+
+static int name_taken(const Gshdxf_Run * run, const char * name) {
+  if (same_name(name, "ByBlock") || same_name(name, "ByLayer") || same_name(name, "Continuous")) {
+    return 1;
+  }
+  if (name[0] == 'D' && strlen(name) == 17 && strspn(name + 1, "0123456789ABCDEFabcdef") == 16) {
+    return 1; /* the shape a simple pattern's name has */
+  }
+  for (size_t i = 0; i < run->pattern_count; i++) {
+    if (same_name(run->patterns[i].name, name)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+GSHSCENE_Result gshdxf_run_complex_pattern(Gshdxf_Run * run, const char * name, const char * description,
+    const Gshdxf_Part * parts, const char * const * style_names, size_t count, const char ** out_name) {
+  uint64_t key = 0xcbf29ce484222325ull;
+  key = gshdxf_fnv(key, name, strlen(name) + 1);
+  for (size_t i = 0; i < count; i++) {
+    const Gshdxf_Part * p = &parts[i];
+    int text = p->text;
+    key = gshdxf_fnv(key, &text, sizeof text);
+    key = gshdxf_fnv(key, &p->length, sizeof p->length);
+    key = gshdxf_fnv(key, &p->absolute, sizeof p->absolute);
+    key = gshdxf_fnv(key, &p->scale, sizeof p->scale);
+    key = gshdxf_fnv(key, &p->rotation, sizeof p->rotation);
+    key = gshdxf_fnv(key, &p->x, sizeof p->x);
+    key = gshdxf_fnv(key, &p->y, sizeof p->y);
+    if (p->text) {
+      key = gshdxf_fnv(key, p->string, strlen(p->string) + 1);
+      key = gshdxf_fnv(key, style_names[i], strlen(style_names[i]) + 1);
+    }
+  }
+  for (size_t i = 0; i < run->pattern_count; i++) {
+    const Gshdxf_Pattern * q = &run->patterns[i];
+    if (q->parts && q->key == key && q->part_count == count) {
+      *out_name = q->name;
+      return GSHSCENE_OK;
+    }
+  }
+  const GSHSCENE_Allocator * a = &run->sink->alloc;
+  if (run->pattern_count == run->pattern_capacity) {
+    size_t cap = run->pattern_capacity ? run->pattern_capacity * 2 : 4;
+    Gshdxf_Pattern * grown = a->realloc_fn(a->ctx, run->patterns, cap * sizeof *grown);
+    if (!grown) {
+      return GSHSCENE_ERR_OOM;
+    }
+    run->patterns = grown;
+    run->pattern_capacity = cap;
+  }
+  Gshdxf_Part * copy = a->malloc_fn(a->ctx, count * sizeof *copy);
+  if (!copy) {
+    return GSHSCENE_ERR_OOM;
+  }
+  memcpy(copy, parts, count * sizeof *copy);
+  size_t style_mark = run->style_count;
+  for (size_t i = 0; i < count; i++) {
+    if (copy[i].text) {
+      GSHSCENE_Result r = style_index(run, style_names[i], &copy[i].style);
+      if (r != GSHSCENE_OK) {
+        gshdxf_run_style_truncate(run, style_mark);
+        a->free_fn(a->ctx, copy);
+        return r;
+      }
+    }
+  }
+  Gshdxf_Pattern * p = &run->patterns[run->pattern_count];
+  memset(p, 0, sizeof *p);
+  char base[sizeof p->name - 8];
+  safe_name(base, sizeof base, name);
+  snprintf(p->name, sizeof p->name, "%s", base);
+  for (unsigned n = 2; name_taken(run, p->name); n++) {
+    snprintf(p->name, sizeof p->name, "%s_%u", base, n);
+  }
+  p->key = key;
+  p->parts = copy;
+  p->part_count = count;
+  p->description = description;
+  run->pattern_count++;
+  *out_name = p->name;
+  return GSHSCENE_OK;
 }
 
 void gshdxf_run_extend(Gshdxf_Run * run, double x, double y) {

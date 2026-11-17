@@ -361,6 +361,86 @@ static int dash_pattern(const GSHSCENE_Stroke_Style * st, double scale, double *
   return 1;
 }
 
+int gshdxf_style_complex(const GSHSCENE_Resource * style) {
+  GSHSCENE_Stroke_Style st;
+  GSHSCENE_Linetype lt;
+  if (gshscene_resource_stroke_style(style, &st) != GSHSCENE_OK || !st.linetype ||
+      gshscene_resource_linetype(st.linetype, &lt) != GSHSCENE_OK) {
+    return 0;
+  }
+  for (size_t i = 0; i < lt.element_count; i++) {
+    if (lt.elements[i].kind == GSHSCENE_LINETYPE_TEXT || lt.elements[i].kind == GSHSCENE_LINETYPE_SHAPE) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The complex linetype @p lt in DXF units, registered.  @p ok is 0 when the file cannot state it: a shape (its number is in a font
+ * file the sink does not read), an upright text, or a number the scale takes out of range.
+ */
+static GSHSCENE_Result complex_pattern(Gshdxf_Run * run, const GSHSCENE_Linetype * lt, const GSHGEOM_Map * composed,
+    double scale, const char ** name, int * ok) {
+  const GSHSCENE_Allocator * a = &run->sink->alloc;
+  *ok = 0;
+  double sign = composed->m[0][0] * composed->m[1][1] - composed->m[0][1] * composed->m[1][0] < 0.0 ? -1.0 : 1.0;
+  double theta = gmath_atan2(composed->m[1][0], composed->m[0][0]) * (180.0 / 3.14159265358979323846);
+  Gshdxf_Part * parts = a->malloc_fn(a->ctx, lt->element_count * sizeof *parts);
+  const char ** styles = a->malloc_fn(a->ctx, lt->element_count * sizeof *styles);
+  if (!parts || !styles) {
+    a->free_fn(a->ctx, parts);
+    a->free_fn(a->ctx, styles);
+    return GSHSCENE_ERR_OOM;
+  }
+  int good = 1;
+  for (size_t i = 0; i < lt->element_count && good; i++) {
+    const GSHSCENE_Linetype_Element * e = &lt->elements[i];
+    Gshdxf_Part * p = &parts[i];
+    memset(p, 0, sizeof *p);
+    styles[i] = NULL;
+    switch (e->kind) {
+      case GSHSCENE_LINETYPE_DASH:
+        p->length = e->length * scale;
+        break;
+      case GSHSCENE_LINETYPE_SPACE:
+        p->length = -e->length * scale;
+        break;
+      case GSHSCENE_LINETYPE_DOT:
+        break;
+      case GSHSCENE_LINETYPE_TEXT:
+        if (e->rotation_mode == GSHSCENE_LINETYPE_ROTATE_UPRIGHT) {
+          good = 0;
+          break;
+        }
+        p->text = 1;
+        p->string = e->text;
+        styles[i] = e->style;
+        p->absolute = e->rotation_mode == GSHSCENE_LINETYPE_ROTATE_ABSOLUTE;
+        p->scale = e->scale * scale;
+        p->rotation = (p->absolute ? theta : 0.0) + sign * e->rotation;
+        p->x = e->offset_x * scale;
+        p->y = sign * e->offset_y * scale;
+        break;
+      default:
+        good = 0; /* a shape */
+        break;
+    }
+    if (good && !(p->length - p->length == 0.0 && p->scale - p->scale == 0.0 && p->rotation - p->rotation == 0.0 &&
+            p->x - p->x == 0.0 && p->y - p->y == 0.0)) {
+      good = 0; /* a number the scale took out of range */
+    }
+  }
+  GSHSCENE_Result r = GSHSCENE_OK;
+  if (good) {
+    r = gshdxf_run_complex_pattern(run, lt->name, lt->description, parts, styles, lt->element_count, name);
+    *ok = r == GSHSCENE_OK;
+  }
+  a->free_fn(a->ctx, parts);
+  a->free_fn(a->ctx, styles);
+  return r;
+}
+
 GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * item, const GSHGEOM_Map * composed,
     const Gshdxf_Color * color, Gshdxf_Native * native) {
   const GSHSCENE_Allocator * a = &run->sink->alloc;
@@ -394,7 +474,18 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
   const char * linetype = NULL;
   GSHSCENE_Result r;
   size_t pattern_mark = run->pattern_count;
-  if (st.dash_count != 0) {
+  size_t style_mark = run->style_count;
+  GSHSCENE_Linetype lt;
+  if (gshdxf_style_complex(item->style) && gshscene_resource_linetype(st.linetype, &lt) == GSHSCENE_OK) {
+    /* A linetype that carries text: written as the resource states it, not as the lowered dashes. */
+    int ok;
+    r = complex_pattern(run, &lt, composed, scale, &linetype, &ok);
+    if (r != GSHSCENE_OK || !ok) {
+      gshdxf_run_pattern_truncate(run, pattern_mark);
+      gshdxf_run_style_truncate(run, style_mark);
+      return r;
+    }
+  } else if (st.dash_count != 0) {
     double * elements = a->malloc_fn(a->ctx, (st.dash_count + 1) * sizeof *elements);
     if (!elements) {
       return GSHSCENE_ERR_OOM;
@@ -414,6 +505,7 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
   r = gshdxf_geom_build(&g, a, path, composed);
   if (r != GSHSCENE_OK) {
     gshdxf_run_pattern_truncate(run, pattern_mark);
+    gshdxf_run_style_truncate(run, style_mark);
     return r == GSHSCENE_ERR_LIMIT ? GSHSCENE_OK : r;
   }
   /* Decide every subpath before anything is written: the stroke is native as a whole or not at all. */
@@ -469,6 +561,7 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
     gshdxf_buf_truncate(&run->body, mark); /* nothing of an item that is not written whole stays */
     run->next_handle = handle_mark;
     gshdxf_run_pattern_truncate(run, pattern_mark);
+    gshdxf_run_style_truncate(run, style_mark);
     if (r != GSHSCENE_OK) {
       return r;
     }
@@ -479,6 +572,7 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
   }
   if (written == 0) {
     gshdxf_run_pattern_truncate(run, pattern_mark); /* a stroke of points writes nothing, and no linetype */
+    gshdxf_run_style_truncate(run, style_mark);
   }
   *native = GSHDXF_NATIVE_DRAWN;
   return GSHSCENE_OK;
