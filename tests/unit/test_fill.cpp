@@ -197,7 +197,7 @@ TEST(Fill, ACircleIsTwoBulgedHalvesAndACircularArcAmongCurvesIsAnArcEdge) {
     scene.fill(scene.path([](GSHGEOM_Path * p) {
       // The arc from t = 200 degrees through 100 degrees (a path of a circle's arc begins at its own start), and a cubic back.
       gshgeom_path_arc_center_to(p, P(5, 0), 5.0, 5.0, 0.0, GSHGEOM_ANGLE_DEGREES, 200.0, 100.0, nullptr);
-      gshgeom_path_cubic_to(p, P(12, -8), P(-6, -8), P(5 + 5 * std::cos(200.0 * M_PI / 180.0), 5 * std::sin(200.0 * M_PI / 180.0)));
+      gshgeom_path_cubic_to(p, P(12, -8), P(-6, -8), P(5 + 5 * std::cos(200.0 * kPi / 180.0), 5 * std::sin(200.0 * kPi / 180.0)));
       gshgeom_path_close(p);
     }), NZ, Scene::solid(0, 0, 0));
     Result r;
@@ -272,7 +272,7 @@ TEST(Fill, ARotatedEllipseHasItsMajorAxisAlongTheLongSide) {
   EXPECT_NEAR(std::hypot(mx, my), 5.0, 1e-12);
   EXPECT_NEAR(e[0].real(40), 0.3, 1e-12);
   // The major axis points 30 degrees from +x in the list's y-down space, which is -30 degrees in DXF (y up).
-  EXPECT_NEAR(std::fabs(std::atan2(my, mx)), M_PI / 6.0, 1e-12);
+  EXPECT_NEAR(std::fabs(std::atan2(my, mx)), kPi / 6.0, 1e-12);
 }
 
 TEST(Fill, AShearedCircleIsAnEllipseOnItsPrincipalAxes) {
@@ -300,7 +300,7 @@ TEST(Fill, AShearedCircleIsAnEllipseOnItsPrincipalAxes) {
   double lm = std::hypot(mx, my);
   // Every point of the sheared circle (then flipped in y) lies on the written ellipse.
   for (int i = 0; i < 24; i++) {
-    double t = 2.0 * M_PI * i / 24.0;
+    double t = 2.0 * kPi * i / 24.0;
     double px = a * 3.0 * std::cos(t) + b * 3.0 * std::sin(t);
     double py = -(c * 3.0 * std::cos(t) + d * 3.0 * std::sin(t));
     double along = (px * mx + py * my) / lm;
@@ -709,7 +709,7 @@ TEST(Fill, AShapeTooComplexToCertifyIsARefusedResourceLimit) {
   Scene scene;
   std::vector<GSHGEOM_Point> pts;
   for (int i = 0; i < 5000; i++) {
-    double a = 2.0 * M_PI * i / 5000.0;
+    double a = 2.0 * kPi * i / 5000.0;
     pts.push_back(P(100.0 * std::cos(a), 100.0 * std::sin(a)));
   }
   scene.fill(scene.polyline(pts, true), NZ, Scene::solid(0, 0, 0));

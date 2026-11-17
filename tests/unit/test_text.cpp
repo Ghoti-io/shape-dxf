@@ -97,6 +97,7 @@ TEST(Text, EverySpellingReadsBackAndHasNoExponent) {
   }
 }
 
+#ifndef _WIN32
 /** Make a decimal-comma locale in a scratch directory (the host may have none installed) and enter it; false when it cannot. */
 bool enter_comma_locale(std::string & old, std::string & dir) {
   char tmpl[] = "/tmp/gshdxf-locale-XXXXXX";
@@ -144,6 +145,12 @@ TEST(Text, TheSpellingIsTheSameInACommaLocale) {
   std::string rm = "rm -rf " + dir;
   (void)std::system(rm.c_str());
 }
+#else
+// mkdtemp, setenv and localedef are POSIX's: the Windows run names this test as skipped (the host runs it).
+TEST(Text, TheSpellingIsTheSameInACommaLocale) {
+  GTEST_SKIP() << "no POSIX locale tools on Windows";
+}
+#endif
 
 TEST(Text, TagsHaveTheirOwnLines) {
   Gshdxf_Buf b;

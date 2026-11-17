@@ -45,6 +45,9 @@
 
 namespace dxf {
 
+/** pi: M_PI is not defined by every C library under a strict -std (mingw's is not). */
+constexpr double kPi = 3.14159265358979323846264338327950288;
+
 /** Where a stream target's bytes go in a test. */
 struct Collector {
   std::string bytes;

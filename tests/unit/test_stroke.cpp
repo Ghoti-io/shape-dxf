@@ -197,7 +197,7 @@ TEST(Stroke, ACircularArcIsABulge) {
   EXPECT_NEAR(e[0].real(10, 1), 0.0, EPS);
   EXPECT_NEAR(e[0].real(20, 1), -1.0, EPS);
   // tan(90 degrees / 4), negative: the y flip turns a counterclockwise sweep clockwise.
-  EXPECT_NEAR(e[0].real(42, 0), -std::tan(M_PI / 8.0), 1e-15);
+  EXPECT_NEAR(e[0].real(42, 0), -std::tan(kPi / 8.0), 1e-15);
 }
 
 TEST(Stroke, AnArcOfMoreThanAHalfTurnIsSplitAtItsMiddle) {
@@ -210,11 +210,11 @@ TEST(Stroke, AnArcOfMoreThanAHalfTurnIsSplitAtItsMiddle) {
   std::vector<Entity> e = draw(scene, r);
   ASSERT_EQ(e.size(), 1u);
   EXPECT_EQ(e[0].get(90), "3");
-  EXPECT_NEAR(e[0].real(42, 0), -std::tan(M_PI * 135.0 / 180.0 / 4.0), 1e-15);
-  EXPECT_NEAR(e[0].real(42, 1), -std::tan(M_PI * 135.0 / 180.0 / 4.0), 1e-15);
+  EXPECT_NEAR(e[0].real(42, 0), -std::tan(kPi * 135.0 / 180.0 / 4.0), 1e-15);
+  EXPECT_NEAR(e[0].real(42, 1), -std::tan(kPi * 135.0 / 180.0 / 4.0), 1e-15);
   // The middle vertex lies on the circle at 135 degrees (y flipped).
-  EXPECT_NEAR(e[0].real(10, 1), std::cos(M_PI * 0.75), 1e-15);
-  EXPECT_NEAR(e[0].real(20, 1), -std::sin(M_PI * 0.75), 1e-15);
+  EXPECT_NEAR(e[0].real(10, 1), std::cos(kPi * 0.75), 1e-15);
+  EXPECT_NEAR(e[0].real(20, 1), -std::sin(kPi * 0.75), 1e-15);
 }
 
 TEST(Stroke, AFullCircleClosedIsTwoHalves) {
@@ -426,7 +426,7 @@ TEST(Stroke, TheCornerBoundIsTheStylesLimitAndAMiterRatioOf2Point613) {
   {
     // An interior angle of 40 degrees has ratio 1 / sin(20 degrees) = 2.92: past the native bound though within a limit of 4.
     Scene scene;
-    double t = std::tan(M_PI * 40.0 / 180.0);
+    double t = std::tan(kPi * 40.0 / 180.0);
     scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(0, 10 * t)}), scene.style(1.0), Scene::solid(0, 0, 0));
     Result r;
     EXPECT_TRUE(all_hatches(draw(scene, r)));
@@ -434,7 +434,7 @@ TEST(Stroke, TheCornerBoundIsTheStylesLimitAndAMiterRatioOf2Point613) {
   {
     // 50 degrees: ratio 2.37, within both.
     Scene scene;
-    double t = std::tan(M_PI * 50.0 / 180.0);
+    double t = std::tan(kPi * 50.0 / 180.0);
     scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(0, 10 * t)}), scene.style(1.0), Scene::solid(0, 0, 0));
     Result r;
     EXPECT_EQ(draw(scene, r).size(), 1u);
@@ -469,7 +469,7 @@ TEST(Stroke, AnArcOffTheTangentByAMicroradianIsRefusedAndOneOnItIsWritten) {
     Scene scene;
     scene.stroke(scene.path([&](GSHGEOM_Path * p) {
       gshgeom_path_move_to(p, P(0, 0));
-      gshgeom_path_line_to(p, P(5.0 + 2.0 * std::sin(delta * M_PI / 180.0), 2.0 - 2.0 * std::cos(delta * M_PI / 180.0)));
+      gshgeom_path_line_to(p, P(5.0 + 2.0 * std::sin(delta * kPi / 180.0), 2.0 - 2.0 * std::cos(delta * kPi / 180.0)));
       gshgeom_path_arc_center_to(p, P(5, 2), 2.0, 2.0, 0.0, GSHGEOM_ANGLE_DEGREES, 270.0 + delta, 90.0, nullptr);
     }), scene.style(1.0), Scene::solid(0, 0, 0));
     Result r;
