@@ -35,6 +35,8 @@
 #include "region.h"
 
 #include <ghoti.io/math/math.h>
+#include <ghoti.io/shape-scene/hatch.h>
+#include <ghoti.io/shape-scene/stroke.h>
 
 #include <string.h>
 
@@ -51,9 +53,13 @@ static double normalize_deg(double d) {
   return d;
 }
 
-void gshdxf_ent_hatch_begin(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, size_t path_count) {
+void gshdxf_ent_hatch_begin(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, size_t path_count,
+    const Gshdxf_Hatch_Def * def) {
   Gshdxf_Buf * b = &run->body;
   gshdxf_ent_common(run, "HATCH", layer, color, NULL);
+  if (def && def->lineweight) {
+    gshdxf_tag_int(b, 370, def->lineweight);
+  }
   gshdxf_tag_str(b, 100, "AcDbHatch");
   gshdxf_tag_real(b, 10, 0.0);
   gshdxf_tag_real(b, 20, 0.0);
@@ -61,17 +67,166 @@ void gshdxf_ent_hatch_begin(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color 
   gshdxf_tag_real(b, 210, 0.0);
   gshdxf_tag_real(b, 220, 0.0);
   gshdxf_tag_real(b, 230, 1.0);
-  gshdxf_tag_str(b, 2, "SOLID");
-  gshdxf_tag_int(b, 70, 1);
+  gshdxf_tag_str(b, 2, def ? "GSHDXF" : "SOLID");
+  gshdxf_tag_int(b, 70, def ? 0 : 1);
   gshdxf_tag_int(b, 71, 0);
   gshdxf_tag_int(b, 91, (long long)path_count);
 }
 
-void gshdxf_ent_hatch_end(Gshdxf_Run * run) {
+void gshdxf_ent_hatch_end(Gshdxf_Run * run, const Gshdxf_Hatch_Def * def) {
   Gshdxf_Buf * b = &run->body;
-  gshdxf_tag_int(b, 75, 0); /* normal style: odd parity from the outside in */
-  gshdxf_tag_int(b, 76, 1); /* predefined pattern type */
+  gshdxf_tag_int(b, 75, def ? def->style : 0); /* 0 normal: odd parity from the outside in; 1 outermost loops; 2 everything inside them */
+  gshdxf_tag_int(b, 76, 1);                    /* predefined pattern type */
+  if (def) {
+    gshdxf_tag_real(b, 52, 0.0); /* the pattern's own angle and scale are identity: the lines carry the whole map */
+    gshdxf_tag_real(b, 41, 1.0);
+    gshdxf_tag_int(b, 77, 0);
+    gshdxf_tag_int(b, 78, (long long)def->count);
+    for (size_t i = 0; i < def->count; i++) {
+      const Gshdxf_Pattern_Line * l = &def->lines[i];
+      gshdxf_tag_real(b, 53, l->angle_deg);
+      gshdxf_tag_real(b, 43, l->base_x);
+      gshdxf_tag_real(b, 44, l->base_y);
+      gshdxf_tag_real(b, 45, l->offset_x);
+      gshdxf_tag_real(b, 46, l->offset_y);
+      gshdxf_tag_int(b, 79, (long long)l->count);
+      for (size_t k = 0; k < l->count; k++) {
+        gshdxf_tag_real(b, 49, l->dashes[k]);
+      }
+    }
+  }
   gshdxf_tag_int(b, 98, 0); /* no seed points */
+}
+
+/* --- a hatch fill's pattern ------------------------------------------------------------------ */
+
+/** The lineweights a DXF file has, in hundredths of a millimetre (group 370). */
+static int lineweight_exists(long w) {
+  static const long ok[] = {0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211};
+  for (size_t i = 0; i < sizeof ok / sizeof ok[0]; i++) {
+    if (ok[i] == w) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static double millimeters_per(uint32_t unit) {
+  switch (unit) {
+    case GSHSCENE_UNIT_INCH:
+      return 25.4;
+    case GSHSCENE_UNIT_POINT:
+      return 25.4 / 72.0;
+    case GSHSCENE_UNIT_PIXEL:
+      return 25.4 / 96.0; /* a CSS pixel */
+    default:
+      return 1.0;
+  }
+}
+
+void gshdxf_hatch_def_free(const GSHSCENE_Allocator * alloc, Gshdxf_Hatch_Def * def) {
+  for (size_t i = 0; i < def->count; i++) {
+    alloc->free_fn(alloc->ctx, def->lines[i].dashes);
+  }
+  alloc->free_fn(alloc->ctx, def->lines);
+  def->lines = NULL;
+  def->count = 0;
+}
+
+GSHSCENE_Result gshdxf_hatch_define(Gshdxf_Run * run, const GSHSCENE_Item * item, const GSHGEOM_Map * composed,
+    Gshdxf_Hatch_Def * def, Gshdxf_Color * color, GSHSCENE_Reason * refused) {
+  const GSHSCENE_Allocator * a = &run->sink->alloc;
+  memset(def, 0, sizeof *def);
+  *refused = 0;
+  GSHSCENE_Hatch hatch;
+  GSHSCENE_Stroke_Style st;
+  if (gshscene_resource_hatch(item->paint.resource, &hatch) != GSHSCENE_OK ||
+      gshscene_resource_stroke_style(hatch.style, &st) != GSHSCENE_OK) {
+    return GSHSCENE_ERR_INTERNAL;
+  }
+  /* The pen.  A DXF hatch has no geometric width: its lines are drawn with the entity's lineweight. */
+  GSHGEOM_Map c;
+  if (gshgeom_map_compose(composed, &hatch.map, &c) != GSHGEOM_OK) {
+    *refused = GSHSCENE_REASON_RESOURCE_LIMIT;
+    return GSHSCENE_OK;
+  }
+  double scale = gmath_hypot(composed->m[0][0], composed->m[1][0]); /* the item's map is a similarity when the plan let a local width through */
+  double mm = st.width * scale * millimeters_per(run->job->target.unit);
+  double hundredths = mm * 100.0;
+  long w = (long)(hundredths + 0.5);
+  if (st.dash_count != 0 || st.width_profile || st.alignment != GSHSCENE_STROKE_ALIGN_CENTER ||
+      st.cap != GSHSCENE_STROKE_CAP_BUTT || st.width_space != GSHSCENE_STROKE_WIDTH_LOCAL ||
+      !lineweight_exists(w) || gmath_hypot(hundredths - (double)w, 0.0) > 1e-9 * (hundredths > 1.0 ? hundredths : 1.0)) {
+    *refused = GSHSCENE_REASON_STROKE_STYLE;
+    return GSHSCENE_OK;
+  }
+  def->lineweight = (int)w;
+  def->style = (int)hatch.nesting;
+  /* The ink, with the fill's alpha multiplier (hatch.h: the paint's alpha). */
+  GSHSCENE_Paint ink = hatch.ink;
+  ink.rgba[3] *= item->paint.rgba[3];
+  GSHSCENE_Result r = gshdxf_color_resolve(&ink, run->job->request.list, &run->job->target_space, run->opacity,
+      run->sink->config.color_mode, color);
+  if (r != GSHSCENE_OK) {
+    if (r == GSHSCENE_ERR_OOM) {
+      return r;
+    }
+    *refused = GSHSCENE_REASON_PALETTE_ENTRY;
+    return GSHSCENE_OK;
+  }
+  /* The families, carried through the map `c` of hatch space to DXF space.  A family whose spacing is 0 draws nothing (HX9). */
+  def->lines = a->calloc_fn(a->ctx, hatch.family_count, sizeof *def->lines);
+  if (!def->lines) {
+    return GSHSCENE_ERR_OOM;
+  }
+  double k = gshdxf_radians_per((GSHGEOM_Angle_Unit)hatch.angle_unit);
+  for (size_t f = 0; f < hatch.family_count; f++) {
+    const GSHSCENE_Hatch_Family * fam = &hatch.families[f];
+    if (fam->offset_across == 0.0) {
+      continue;
+    }
+    for (size_t d = 0; d < fam->dash_count; d++) {
+      if (fam->dashes[d] == 0.0) {
+        *refused = GSHSCENE_REASON_STROKE_STYLE; /* a dot: a butt-capped line draws nothing of it, a pattern draws a point */
+        gshdxf_hatch_def_free(a, def);
+        return GSHSCENE_OK;
+      }
+    }
+    double th = fam->angle * k;
+    GSHGEOM_Point u = {gmath_cos(th), gmath_sin(th), 0.0};
+    GSHGEOM_Point v = {fam->offset_along * u.x - fam->offset_across * u.y, fam->offset_along * u.y + fam->offset_across * u.x, 0.0};
+    GSHGEOM_Point o = {fam->origin_x, fam->origin_y, 0.0};
+    GSHGEOM_Point u2;
+    GSHGEOM_Point v2;
+    GSHGEOM_Point o2;
+    if (gshgeom_map_apply_vector(&c, u, &u2) != GSHGEOM_OK || gshgeom_map_apply_vector(&c, v, &v2) != GSHGEOM_OK ||
+        gshgeom_map_apply_point(&c, o, &o2) != GSHGEOM_OK) {
+      *refused = GSHSCENE_REASON_RESOURCE_LIMIT;
+      gshdxf_hatch_def_free(a, def);
+      return GSHSCENE_OK;
+    }
+    double lu = gmath_hypot(u2.x, u2.y);
+    Gshdxf_Pattern_Line * l = &def->lines[def->count];
+    l->angle_deg = gmath_atan2(u2.y, u2.x) * DEG;
+    l->base_x = o2.x;
+    l->base_y = o2.y;
+    l->offset_x = (v2.x * u2.x + v2.y * u2.y) / lu;
+    l->offset_y = (-v2.x * u2.y + v2.y * u2.x) / lu;
+    l->count = fam->dash_count;
+    if (fam->dash_count) {
+      l->dashes = a->malloc_fn(a->ctx, fam->dash_count * sizeof *l->dashes);
+      if (!l->dashes) {
+        def->count++;
+        gshdxf_hatch_def_free(a, def);
+        return GSHSCENE_ERR_OOM;
+      }
+      for (size_t d = 0; d < fam->dash_count; d++) {
+        l->dashes[d] = fam->dashes[d] * lu;
+      }
+    }
+    def->count++;
+  }
+  return GSHSCENE_OK;
 }
 
 static int polyline_form(const Gshdxf_Geom * g, const Gshdxf_Sub * sub) {

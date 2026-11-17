@@ -34,6 +34,7 @@
 #include "region.h"
 
 #include <ghoti.io/shape-geometry/map.h>
+#include <ghoti.io/shape-scene/hatch.h>
 #include <ghoti.io/shape-scene/list.h>
 #include <ghoti.io/shape-scene/report.h>
 
@@ -58,7 +59,7 @@ static GSHSCENE_Result op_caps(void * impl, const GSHSCENE_Target * target, GSHS
   out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |
       GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;
   out->composites = UINT32_C(1) << GSHSCENE_COMPOSITE_SRC_OVER;
-  out->flags = GSHSCENE_CAP_CAN_BLOCK;
+  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;
   out->cancel_unit = GSHSCENE_CANCEL_BETWEEN_UNITS;
   out->cancel_work_bound = 1;
   out->work_measure = "units";
@@ -182,7 +183,10 @@ static GSHSCENE_Result stroke_unit(Gshdxf_Run * run, const GSHSCENE_Item * item,
  * refused (`REGION`): never written as the wrong region.
  */
 static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
-  if (gshscene_paint_notice(item, run->maps, count - 1, &run->job->target.map)) {
+  int hatched = item->paint.kind == GSHSCENE_PAINT_HATCH;
+  GSHSCENE_Reason notice = hatched ? gshscene_hatch_notice(item, run->maps, count - 1, &run->job->target.map)
+                                   : gshscene_paint_notice(item, run->maps, count - 1, &run->job->target.map);
+  if (notice && notice != GSHSCENE_REASON_HATCH_DEGENERATE) {
     return GSHSCENE_OK; /* the plan wrote the notice: it draws nothing */
   }
   /* A plane has no boundary and a glyph run's region is a union of its glyphs': neither is a set of loops. */
@@ -195,25 +199,52 @@ static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, c
   if (unit_map(run, item, count, &composed)) {
     return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
   }
-  GSHSCENE_Result r = gshdxf_color_resolve(&item->paint, run->job->request.list, &run->job->target_space, run->opacity,
-      run->sink->config.color_mode, &color);
-  if (r != GSHSCENE_OK) {
-    return r == GSHSCENE_ERR_OOM ? r : refuse_here(run, item, chain, count, GSHSCENE_REASON_PALETTE_ENTRY);
+  GSHSCENE_Result r;
+  Gshdxf_Hatch_Def def;
+  memset(&def, 0, sizeof def);
+  if (hatched) {
+    /* The pen's features the caps do not emit: a hatch is checked as a stroke is (S23). */
+    if (gshscene_hatch_required(item, run->maps, count - 1, &run->job->target.map) & ~run->job->caps.stroke_native) {
+      return refuse_here(run, item, chain, count, GSHSCENE_REASON_STROKE_STYLE);
+    }
+    GSHSCENE_Reason refused;
+    r = gshdxf_hatch_define(run, item, &composed, &def, &color, &refused);
+    if (r != GSHSCENE_OK) {
+      return r;
+    }
+    if (refused) {
+      gshdxf_hatch_def_free(&run->sink->alloc, &def);
+      return refuse_here(run, item, chain, count, refused);
+    }
+  } else {
+    r = gshdxf_color_resolve(&item->paint, run->job->request.list, &run->job->target_space, run->opacity,
+        run->sink->config.color_mode, &color);
+    if (r != GSHSCENE_OK) {
+      return r == GSHSCENE_ERR_OOM ? r : refuse_here(run, item, chain, count, GSHSCENE_REASON_PALETTE_ENTRY);
+    }
   }
   Gshdxf_Geom g;
   r = gshdxf_geom_build(&g, &run->sink->alloc, path, &composed);
   if (r != GSHSCENE_OK) {
+    gshdxf_hatch_def_free(&run->sink->alloc, &def);
     return r == GSHSCENE_ERR_LIMIT ? refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT) : r;
   }
+  /* The region: the fill's rule, or for a hatch that nests by itself (the outer ring, or all inside it) any simple loops. */
+  GSHGEOM_Fill_Rule rule = item->fill_rule;
+  if (hatched && def.style != 0) {
+    rule = GSHGEOM_FILL_EVEN_ODD;
+  }
   Gshdxf_Region region;
-  Gshdxf_Verdict v = gshdxf_region_analyze(&region, &run->sink->alloc, &g, item->fill_rule);
+  Gshdxf_Verdict v = gshdxf_region_analyze(&region, &run->sink->alloc, &g, rule);
   if (v == GSHDXF_REGION_OOM) {
     gshdxf_geom_free(&g);
+    gshdxf_hatch_def_free(&run->sink->alloc, &def);
     return GSHSCENE_ERR_OOM;
   }
   if (v != GSHDXF_REGION_EXACT) {
     gshdxf_region_free(&region);
     gshdxf_geom_free(&g);
+    gshdxf_hatch_def_free(&run->sink->alloc, &def);
     return refuse_here(run, item, chain, count,
         v == GSHDXF_REGION_TOO_LARGE ? GSHSCENE_REASON_RESOURCE_LIMIT : GSHSCENE_REASON_REGION);
   }
@@ -222,18 +253,18 @@ static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, c
     loops += region.loops[i].skip ? 0 : 1;
   }
   r = GSHSCENE_OK;
-  if (loops > 0) {
+  if (loops > 0 && (!hatched || def.count > 0)) {
     r = gshdxf_run_layer(run, item->layer);
     size_t mark = run->body.len;
     uint64_t handle_mark = run->next_handle;
     if (r == GSHSCENE_OK) {
-      gshdxf_ent_hatch_begin(run, item->layer, &color, loops);
+      gshdxf_ent_hatch_begin(run, item->layer, &color, loops, hatched ? &def : NULL);
       for (size_t i = 0; i < region.count; i++) {
         if (!region.loops[i].skip) {
           gshdxf_ent_hatch_path(run, &g, &g.subs[region.loops[i].sub], region.loops[i].depth == 0);
         }
       }
-      gshdxf_ent_hatch_end(run);
+      gshdxf_ent_hatch_end(run, hatched ? &def : NULL);
       if (run->body.failed) {
         int failed = run->body.failed;
         gshdxf_buf_truncate(&run->body, mark);
@@ -244,6 +275,7 @@ static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, c
   }
   gshdxf_region_free(&region);
   gshdxf_geom_free(&g);
+  gshdxf_hatch_def_free(&run->sink->alloc, &def);
   if (r == GSHSCENE_ERR_LIMIT) {
     return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
   }

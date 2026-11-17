@@ -1,8 +1,8 @@
 # Design
 
 **Status:** the document frame, the sink's caps and refusals, strokes written as `LWPOLYLINE`s (constant widths, width
-profiles and dashes) and fills written as `HATCH` entities are implemented. Hatch paints, the exact expansion of strokes
-a polyline cannot state, and complex linetypes follow, each described below as it lands.
+profiles and dashes), fills written as `HATCH` entities and hatch paints written as pattern hatches are implemented. The
+exact expansion of strokes a polyline cannot state, and complex linetypes, follow, each described below as it lands.
 
 A writer sink of `shape-scene`'s sink contract: it receives a closed list's geometry in model space with its curves
 intact (S16), composes the maps itself and writes DXF entities, not pixels. What a DXF file can say, it says exactly.
@@ -123,6 +123,34 @@ and bulges, an arc past a half turn split at its middle); any other loop is an e
 arc (major axis from the conjugate half-diameters, minor over major, parameters in the format's counterclockwise sense) and
 spline edges (a Bezier span of degree 2 or 3, rational with its weights). Nothing is flattened. A clockwise arc or ellipse
 edge is stored by the complementary angles with its counterclockwise flag clear, as the readers read it.
+
+## Hatch paints
+
+A fill painted with a hatch resource (shape-scene's hatch.h) is a HATCH whose pattern is the hatch's families, over the same
+boundary loops and the same exactness test as a solid fill. The sink claims `HATCH`. The families are carried through the
+composed map `flip . target . instances . item . hatch` and written as DXF pattern definition lines (groups 53, 43 to 46,
+79, 49), with the entity's own pattern angle 0 and scale 1 so that the lines carry the whole map: a line's direction is the
+mapped direction of its hatch-space direction, its base point the mapped origin, its dash lengths the hatch-space lengths
+times the length of the mapped unit direction, and its step to the next line is the mapped step vector `along u + across n`
+read in the mapped line's own frame (so a mirror, which the y flip is, makes the across offset negative: the same set of
+lines). A family whose across offset is 0 draws nothing (the plan's notice) and is left out; a hatch with none writes
+nothing. `nesting` is group 75: the rule (0), the outer ring (1) or everything inside it (2); the second and third need
+only simple, separate loops, the first the same test as a solid fill.
+
+**The pen.** A DXF hatch has no geometric line width: its lines are drawn with the entity's lineweight (group 370, in
+hundredths of a millimetre, one of 24 values). The scene's pen is a width, so the hatch is written only when the pen's width,
+scaled by the item's map and converted to millimetres (an inch is 25.4, a point 25.4/72, a CSS pixel 25.4/96), is exactly
+one of those values: the lineweight is then the pen. Any other width is refused, `STROKE_STYLE`. So is a cap other than
+butt (the shared required-features test, as for a stroke), and a family with a dot (a zero element: a butt-capped line
+draws nothing of it and a pattern draws a point). The style cannot carry dashes, a profile or an alignment (the hatch
+resource refuses them).
+
+**Verification.** The oracle takes the pieces shape-geometry's own hatch definition draws over the region (the pattern lines
+trimmed to it, dashed) and requires, in the file read by ezdxf, that the midpoint of every piece is on a dash of some
+pattern line and inside the boundary (by odd parity), and that the drawing does not run on past a piece's end; it fails on a
+hatch with the wrong spacing and on one with a wrong dash. The fixtures are a diagonal family over a rectangle, two
+families (one dashed, in a hatch map that scales and turns) over a circle, and a ring with a hole. What is not checked is
+how a reader trims a dash at a boundary corner or draws a line of the lineweight on screen.
 
 ## Colors
 

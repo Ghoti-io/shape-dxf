@@ -64,8 +64,22 @@ Gshdxf_Verdict gshdxf_region_analyze(Gshdxf_Region * out, const GSHSCENE_Allocat
 void gshdxf_region_free(Gshdxf_Region * r);
 
 /** The HATCH entity: begin (the common tags and the pattern fields), one boundary path, end (the style and seed points). */
-void gshdxf_ent_hatch_begin(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, size_t path_count);
+void gshdxf_ent_hatch_begin(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, size_t path_count,
+    const Gshdxf_Hatch_Def * def);
 void gshdxf_ent_hatch_path(Gshdxf_Run * run, const Gshdxf_Geom * g, const Gshdxf_Sub * sub, int external);
-void gshdxf_ent_hatch_end(Gshdxf_Run * run);
+void gshdxf_ent_hatch_end(Gshdxf_Run * run, const Gshdxf_Hatch_Def * def);
+
+/**
+ * The definition of a hatch fill (hatch.h of shape-scene): its pattern lines in DXF space, the nesting style and the pen's
+ * lineweight, and the color of its ink with the fill's alpha multiplier.  The pen must be one a DXF hatch draws: a lineweight
+ * the format has exactly, butt caps, no dashes, profile or alignment of its own, and no dot among the families' elements.
+ *
+ * @param composed The composed map of the item (item local space to DXF space).
+ * @param refused  Set to a reason when the hatch is one this writer declines (the item is refused with it); 0 otherwise.
+ * @return ::GSHSCENE_OK (with @p refused possibly set); ::GSHSCENE_ERR_OOM.
+ */
+GSHSCENE_Result gshdxf_hatch_define(Gshdxf_Run * run, const GSHSCENE_Item * item, const GSHGEOM_Map * composed,
+    Gshdxf_Hatch_Def * def, Gshdxf_Color * color, GSHSCENE_Reason * refused);
+void gshdxf_hatch_def_free(const GSHSCENE_Allocator * alloc, Gshdxf_Hatch_Def * def);
 
 #endif // GHOTI_IO_GSHDXF_REGION_H

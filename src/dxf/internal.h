@@ -216,6 +216,23 @@ GSHSCENE_Result gshdxf_color_resolve(const GSHSCENE_Paint * paint, const GSHSCEN
 /** The tags every entity starts with, through its color and transparency. */
 void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color, const char * linetype);
 
+/** One line of a hatch's pattern, in DXF space (group 53 to 49): its angle, base point, offsets and dash elements. */
+typedef struct Gshdxf_Pattern_Line {
+  double angle_deg;
+  double base_x, base_y;
+  double offset_x, offset_y;
+  size_t count;
+  double * dashes;
+} Gshdxf_Pattern_Line;
+
+/** What a hatch fill adds to a solid one: the pattern's lines, the nesting style (group 75) and the pen's lineweight (group 370, in 1/100 mm; 0 for none). */
+typedef struct Gshdxf_Hatch_Def {
+  Gshdxf_Pattern_Line * lines;
+  size_t count;
+  int style;
+  int lineweight;
+} Gshdxf_Hatch_Def;
+
 /** One vertex of a polyline. */
 typedef struct Gshdxf_Vertex {
   double x, y;

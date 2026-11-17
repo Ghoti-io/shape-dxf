@@ -22,6 +22,7 @@ without it the check reports itself skipped, never passed.
 """
 import glob
 import json
+import math
 import os
 import sys
 
@@ -50,6 +51,71 @@ def inside_polygon(face, x, y):
 
 def covered(faces, x, y):
     return any(inside_polygon(f, x, y) for f in faces)
+
+
+def pattern_on(lines, x, y, eps=1e-6):
+    """Whether (x, y) is on a dash of some pattern line (a DXF hatch's definition lines, angles in degrees)."""
+    for ln in lines:
+        th = math.radians(ln["angle"])
+        ux, uy = math.cos(th), math.sin(th)
+        nx, ny = -uy, ux
+        qx, qy = x - ln["bx"], y - ln["by"]
+        across = qx * nx + qy * ny
+        dy = ln["dy"]
+        if dy == 0:
+            continue
+        k = round(across / dy)
+        if abs(across - k * dy) > eps:
+            continue
+        t = qx * ux + qy * uy - k * ln["dx"]
+        dashes = ln["dashes"]
+        if not dashes:
+            return True
+        period = sum(abs(d) for d in dashes)
+        t = t % period
+        for d in dashes:
+            if t < abs(d):
+                if d > 0:
+                    return True
+                break
+            t -= abs(d)
+    return False
+
+
+def check_hatch_pieces(doc, pieces):
+    problems = []
+    hatches = [e for e in doc.modelspace() if e.dxftype() == "HATCH"]
+    if len(hatches) != 1:
+        return ["%d hatches, expected one" % len(hatches)]
+    h = hatches[0]
+    lines = []
+    for pl in h.pattern.lines:
+        lines.append({"angle": pl.angle, "bx": pl.base_point[0], "by": pl.base_point[1], "dx": pl.offset[0],
+                      "dy": pl.offset[1], "dashes": list(pl.dash_length_items)})
+    loops = [[(v.x, v.y) for v in p.flattening(0.0005)] for p in ezpath.from_hatch(h)]
+
+    def in_region(x, y):
+        return sum(1 for loop in loops if inside_polygon(loop, x, y)) % 2 == 1
+
+    on_bad = 0
+    for x0, y0, x1, y1 in pieces:
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        if not (pattern_on(lines, mx, my) and in_region(mx, my)):
+            on_bad += 1
+    off_bad = 0
+    for x0, y0, x1, y1 in pieces:
+        d = math.hypot(x1 - x0, y1 - y0)
+        if d == 0:
+            continue
+        for sx, sy, ex, ey in ((x0, y0, x0 - (x1 - x0) / d * 0.02, y0 - (y1 - y0) / d * 0.02),
+                                (x1, y1, x1 + (x1 - x0) / d * 0.02, y1 + (y1 - y0) / d * 0.02)):
+            if pattern_on(lines, ex, ey) and in_region(ex, ey):
+                off_bad += 1
+    if on_bad:
+        problems.append("%d of %d pieces are not drawn by the file's pattern lines" % (on_bad, len(pieces)))
+    if off_bad:
+        problems.append("the drawing runs on past %d piece ends" % off_bad)
+    return problems
 
 
 def check(path, expect):
@@ -124,6 +190,10 @@ def check(path, expect):
             want = expect["dash_intervals"]
             if len(merged) != len(want) or any(abs(x - y) > 1e-9 for m, w in zip(merged, want) for x, y in zip(m, w)):
                 problems.append("the linetype draws %s, the scene's dashes are %s" % (merged, want))
+    # A hatch fill: the pieces shape-geometry says the scene's hatch draws (the pattern lines trimmed to the region, dashed) must
+    # be drawn by the file's pattern definition lines, and the ends of each piece must be where the drawing stops.
+    if "hatch_pieces" in expect:
+        problems.extend(check_hatch_pieces(doc, expect["hatch_pieces"]))
     kinds = sorted(e.dxftype() for e in doc.modelspace())
     want = sorted(x["type"] for x in expect.get("entities", []))
     if kinds != want:

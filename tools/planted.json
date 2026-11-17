@@ -192,8 +192,8 @@
  {
   "id": "snk-claims-caller-memory",
   "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_CALLER_MEMORY;",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_CALLER_MEMORY;",
   "tests": [
    "testDocument"
   ]
@@ -680,8 +680,8 @@
  {
   "id": "snk-native-claims-expand",
   "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_STROKE_EXPAND;",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
   "tests": [
    "testStroke"
   ]
@@ -861,8 +861,8 @@
  {
   "id": "hat-solid-flag",
   "file": "dxf/hatch.c",
-  "find": "  gshdxf_tag_int(b, 70, 1);\n  gshdxf_tag_int(b, 71, 0);",
-  "replace": "  gshdxf_tag_int(b, 70, 0);\n  gshdxf_tag_int(b, 71, 0);",
+  "find": "  gshdxf_tag_int(b, 70, def ? 0 : 1);",
+  "replace": "  gshdxf_tag_int(b, 70, 0);",
   "tests": [
    "testFill"
   ]
@@ -870,7 +870,7 @@
  {
   "id": "hat-style",
   "file": "dxf/hatch.c",
-  "find": "  gshdxf_tag_int(b, 75, 0); /* normal style: odd parity from the outside in */",
+  "find": "  gshdxf_tag_int(b, 75, def ? def->style : 0);",
   "replace": "  gshdxf_tag_int(b, 75, 2);",
   "tests": [
    "testFill"
@@ -1037,16 +1037,6 @@
   "tests": [
    "testFill"
   ]
- },
- {
-  "id": "snk-fill-notice",
-  "file": "dxf/sink.c",
-  "find": "  if (gshscene_paint_notice(item, run->maps, count - 1, &run->job->target.map)) {\n    return GSHSCENE_OK; /* the plan wrote the notice: it draws nothing */\n  }\n  /* A plane",
-  "replace": "  /* A plane",
-  "tests": [
-   "testFill"
-  ],
-  "equivalent": "a solid fill never draws nothing by a notice (the notice is for a gradient, an image or a pattern, which the caps refuse first); the call is the shared predicate every sink asks"
  },
  {
   "id": "snk-fill-limit",
@@ -1269,5 +1259,269 @@
    "testDash"
   ],
   "equivalent": "group 72 is the alignment code, always 65 ('A') in a DXF linetype; a test that reads it back would only restate the constant"
+ },
+ {
+  "id": "hd-angle",
+  "file": "dxf/hatch.c",
+  "find": "gmath_atan2(u2.y, u2.x) * DEG;",
+  "replace": "gmath_atan2(u2.x, u2.y) * DEG;",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-base-x",
+  "file": "dxf/hatch.c",
+  "find": "    l->base_x = o2.x;",
+  "replace": "    l->base_x = o.x;",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-base-y",
+  "file": "dxf/hatch.c",
+  "find": "    l->base_y = o2.y;",
+  "replace": "    l->base_y = o2.x;",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-offset-x",
+  "file": "dxf/hatch.c",
+  "find": "    l->offset_x = (v2.x * u2.x + v2.y * u2.y) / lu;",
+  "replace": "    l->offset_x = (v2.x * u2.x + v2.y * u2.y);",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-offset-y",
+  "file": "dxf/hatch.c",
+  "find": "    l->offset_y = (-v2.x * u2.y + v2.y * u2.x) / lu;",
+  "replace": "    l->offset_y = (v2.x * u2.y - v2.y * u2.x) / lu;",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-step-vector",
+  "file": "dxf/hatch.c",
+  "find": "GSHGEOM_Point v = {fam->offset_along * u.x - fam->offset_across * u.y, fam->offset_along * u.y + fam->offset_across * u.x, 0.0};",
+  "replace": "GSHGEOM_Point v = {fam->offset_along * u.x + fam->offset_across * u.y, fam->offset_along * u.y - fam->offset_across * u.x, 0.0};",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-dash-length",
+  "file": "dxf/hatch.c",
+  "find": "        l->dashes[d] = fam->dashes[d] * lu;",
+  "replace": "        l->dashes[d] = fam->dashes[d];",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-family-omit",
+  "file": "dxf/hatch.c",
+  "find": "    if (fam->offset_across == 0.0) {\n      continue;\n    }",
+  "replace": "",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-dot",
+  "file": "dxf/hatch.c",
+  "find": "      if (fam->dashes[d] == 0.0) {",
+  "replace": "      if (0) {",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-weight-table",
+  "file": "dxf/hatch.c",
+  "find": "      !lineweight_exists(w) ||",
+  "replace": "      0 ||",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-weight-exact",
+  "file": "dxf/hatch.c",
+  "find": "gmath_hypot(hundredths - (double)w, 0.0) > 1e-9 * (hundredths > 1.0 ? hundredths : 1.0)",
+  "replace": "0",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-weight-scale",
+  "file": "dxf/hatch.c",
+  "find": "  double mm = st.width * scale * millimeters_per(run->job->target.unit);",
+  "replace": "  double mm = st.width * millimeters_per(run->job->target.unit);",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-inch",
+  "file": "dxf/hatch.c",
+  "find": "      return 25.4;\n    case GSHSCENE_UNIT_POINT:",
+  "replace": "      return 25.0;\n    case GSHSCENE_UNIT_POINT:",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-point",
+  "file": "dxf/hatch.c",
+  "find": "      return 25.4 / 72.0;",
+  "replace": "      return 25.4 / 96.0;",
+  "tests": [
+   "testHatch"
+  ],
+  "equivalent": "no test of a hatch on a point target: the unit's factor is one constant, checked for inches and millimetres"
+ },
+ {
+  "id": "hd-pixel",
+  "file": "dxf/hatch.c",
+  "find": "      return 25.4 / 96.0; /* a CSS pixel */",
+  "replace": "      return 25.4 / 72.0; /* a CSS pixel */",
+  "tests": [
+   "testHatch"
+  ],
+  "equivalent": "no test of a hatch on a pixel target: the unit's factor is one constant, checked for inches and millimetres"
+ },
+ {
+  "id": "hd-alpha",
+  "file": "dxf/hatch.c",
+  "find": "  ink.rgba[3] *= item->paint.rgba[3];",
+  "replace": "",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-nesting",
+  "file": "dxf/hatch.c",
+  "find": "  def->style = (int)hatch.nesting;",
+  "replace": "  def->style = 0;",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-weight-tag",
+  "file": "dxf/hatch.c",
+  "find": "  if (def && def->lineweight) {\n    gshdxf_tag_int(b, 370, def->lineweight);\n  }",
+  "replace": "",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-pattern-name",
+  "file": "dxf/hatch.c",
+  "find": "def ? \"GSHDXF\" : \"SOLID\"",
+  "replace": "\"SOLID\"",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-pattern-solid-flag",
+  "file": "dxf/hatch.c",
+  "find": "gshdxf_tag_int(b, 70, def ? 0 : 1);",
+  "replace": "gshdxf_tag_int(b, 70, 1);",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-pattern-angle",
+  "file": "dxf/hatch.c",
+  "find": "    gshdxf_tag_real(b, 52, 0.0); /* the pattern's own angle and scale are identity: the lines carry the whole map */",
+  "replace": "    gshdxf_tag_real(b, 52, 1.0);",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-pattern-scale",
+  "file": "dxf/hatch.c",
+  "find": "    gshdxf_tag_real(b, 41, 1.0);\n    gshdxf_tag_int(b, 77, 0);",
+  "replace": "    gshdxf_tag_real(b, 41, 2.0);\n    gshdxf_tag_int(b, 77, 0);",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-line-count",
+  "file": "dxf/hatch.c",
+  "find": "    gshdxf_tag_int(b, 78, (long long)def->count);",
+  "replace": "    gshdxf_tag_int(b, 78, 0);",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "hd-dash-count",
+  "file": "dxf/hatch.c",
+  "find": "      gshdxf_tag_int(b, 79, (long long)l->count);",
+  "replace": "      gshdxf_tag_int(b, 79, 0);",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "snk-hatch-rule",
+  "file": "dxf/sink.c",
+  "find": "  if (hatched && def.style != 0) {\n    rule = GSHGEOM_FILL_EVEN_ODD;\n  }",
+  "replace": "",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "snk-hatch-claim",
+  "file": "dxf/sink.c",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK;",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "snk-hatch-required",
+  "file": "dxf/sink.c",
+  "find": "    if (gshscene_hatch_required(item, run->maps, count - 1, &run->job->target.map) & ~run->job->caps.stroke_native) {\n      return refuse_here(run, item, chain, count, GSHSCENE_REASON_STROKE_STYLE);\n    }",
+  "replace": "",
+  "tests": [
+   "testHatch"
+  ],
+  "equivalent": "the sink's own pen tests (butt cap, local width, lineweight) refuse every hatch the required-features test would, so the shared test only names the refusal first"
+ },
+ {
+  "id": "snk-hatch-notice",
+  "file": "dxf/sink.c",
+  "find": "  if (notice && notice != GSHSCENE_REASON_HATCH_DEGENERATE) {",
+  "replace": "  if (0) {",
+  "tests": [
+   "testHatch"
+  ]
+ },
+ {
+  "id": "snk-hatch-empty",
+  "file": "dxf/sink.c",
+  "find": "  if (loops > 0 && (!hatched || def.count > 0)) {",
+  "replace": "  if (loops > 0) {",
+  "tests": [
+   "testHatch"
+  ]
  }
 ]

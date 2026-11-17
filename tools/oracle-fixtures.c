@@ -151,6 +151,10 @@ static GSHGEOM_Result dash_collect(void * ctx, double start, double end) {
   return GSHGEOM_OK;
 }
 
+/* A hatch fill's expectation: the pieces shape-geometry's own definition of the hatch draws over the fill's region, in DXF space. */
+static const GSHSCENE_Resource * hatch_expect = NULL;
+static GSHGEOM_Fill_Rule hatch_expect_rule = GSHGEOM_FILL_NONZERO;
+
 static const double * dash_expect_dashes = NULL;
 static size_t dash_expect_count = 0;
 static double dash_expect_offset = 0.0;
@@ -316,6 +320,51 @@ static int emit_kind(const char * dir, const char * name, Fixture * f, const GSH
     }
     fputs("], ", out);
   }
+  if (hatch_expect && line) {
+    GSHSCENE_Hatch sh;
+    GSHGEOM_Hatch gh;
+    GSHGEOM_Hatch_Family fam[8];
+    GSHGEOM_Map flip;
+    GSHGEOM_Map scale;
+    GSHGEOM_Map chain;
+    GSHGEOM_Hatch_Pieces * pieces = NULL;
+    if (gshscene_resource_hatch(hatch_expect, &sh) != GSHSCENE_OK || sh.family_count > 8 ||
+        gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK || gshgeom_map_scale(2, SCALE, SCALE, 1.0, &scale) != GSHGEOM_OK ||
+        gshgeom_map_compose(&scale, &flip, &chain) != GSHGEOM_OK) {
+      ok = 0;
+    } else {
+      for (size_t i = 0; i < sh.family_count; i++) {
+        fam[i].angle = sh.families[i].angle;
+        fam[i].origin_x = sh.families[i].origin_x;
+        fam[i].origin_y = sh.families[i].origin_y;
+        fam[i].offset_along = sh.families[i].offset_along;
+        fam[i].offset_across = sh.families[i].offset_across;
+        fam[i].dash_count = sh.families[i].dash_count;
+        fam[i].dashes = sh.families[i].dashes;
+      }
+      gh.angle_unit = sh.angle_unit;
+      gh.nesting = sh.nesting;
+      gh.map = sh.map;
+      gh.family_count = sh.family_count;
+      gh.families = fam;
+      if (gshgeom_hatch_pieces(gshscene_resource_path(line), hatch_expect_rule, &gh, &chain, 0, NULL, NULL, &pieces) !=
+          GSHGEOM_OK) {
+        ok = 0;
+      } else {
+        fputs("\"hatch_pieces\": [", out);
+        size_t n = gshgeom_hatch_pieces_count(pieces);
+        for (size_t i = 0; i < n; i++) {
+          double xy[4];
+          int dot = 0;
+          gshgeom_hatch_pieces_get(pieces, i, xy, &dot);
+          fprintf(out, "%s[%.17g, %.17g, %.17g, %.17g]", i ? ", " : "", xy[0], -xy[1], xy[2], -xy[3]);
+        }
+        fputs("], ", out);
+        gshgeom_hatch_pieces_destroy(pieces);
+        ok = n > 0 && ok;
+      }
+    }
+  }
   if (dash_expect_dashes) {
     /* The dashes the scene means, by shape-geometry's own definition of a dash pattern (SG21): where the stroke is drawn, as
      * distances along the subpath in model units. */
@@ -332,7 +381,9 @@ static int emit_kind(const char * dir, const char * name, Fixture * f, const GSH
     fputs("], ", out);
   }
   fputs("\"probes\": ", out);
-  if (line && fill) {
+  if (line && fill && hatch_expect) {
+    fputs("[]", out); /* the hatch's expectation is its pieces, above */
+  } else if (line && fill) {
     ok = write_fill_probes(out, gshscene_resource_path(line), rule, x0, y0, x1, y1) && ok;
   } else if (line) {
     ok = write_probes(out, line, st, x0, y0, x1, y1) && ok;
@@ -580,6 +631,81 @@ int main(int argc, char ** argv) {
       const GSHSCENE_Resource * shape = path_resource(&f, p);
       ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
           emit_kind(dir, names[variant], &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -3, -14, 13, 6, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  /* Hatch fills: the pattern lines carried through the hatch map must draw where shape-geometry's pieces are. */
+  for (int variant = 0; variant < 3; variant++) {
+    static const char * names[3] = {"hatch-diagonal", "hatch-dashed-turned", "hatch-ring"};
+    static const double dash_pattern[2] = {4.0, -2.0};
+    GSHGEOM_Path * p = NULL;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      GSHSCENE_Hatch h;
+      GSHSCENE_Hatch_Family fam[2];
+      GSHGEOM_Map hmap;
+      gshscene_hatch_init(&h);
+      memset(fam, 0, sizeof fam);
+      const GSHSCENE_Resource * pen = style(&f, 0.25, NULL);
+      if (variant == 0) {
+        gshgeom_path_move_to(p, pt(0, 0));
+        gshgeom_path_line_to(p, pt(20, 0));
+        gshgeom_path_line_to(p, pt(20, 12));
+        gshgeom_path_line_to(p, pt(0, 12));
+        gshgeom_path_close(p);
+        fam[0].angle = 45.0;
+        fam[0].offset_across = 3.0;
+        h.family_count = 1;
+      } else if (variant == 1) {
+        gshgeom_path_arc_center_to(p, pt(10, 8), 8.0, 8.0, 0.0, GSHGEOM_ANGLE_DEGREES, 0.0, 360.0, NULL);
+        gshgeom_path_close(p);
+        gshgeom_map_rotate(GSHGEOM_ANGLE_DEGREES, 20.0, &hmap);
+        GSHGEOM_Map hs;
+        gshgeom_map_scale(2, 1.5, 1.5, 1.0, &hs);
+        gshgeom_map_compose(&hmap, &hs, &h.map);
+        fam[0].angle = 0.0;
+        fam[0].origin_x = 1.0;
+        fam[0].origin_y = 0.5;
+        fam[0].offset_along = 1.0;
+        fam[0].offset_across = 3.0;
+        fam[0].dash_count = 2;
+        fam[0].dashes = dash_pattern;
+        fam[1].angle = 90.0;
+        fam[1].offset_across = 5.0;
+        h.family_count = 2;
+      } else {
+        gshgeom_path_move_to(p, pt(0, 0));
+        gshgeom_path_line_to(p, pt(20, 0));
+        gshgeom_path_line_to(p, pt(20, 14));
+        gshgeom_path_line_to(p, pt(0, 14));
+        gshgeom_path_close(p);
+        gshgeom_path_move_to(p, pt(6, 4));
+        gshgeom_path_line_to(p, pt(6, 10));
+        gshgeom_path_line_to(p, pt(14, 10));
+        gshgeom_path_line_to(p, pt(14, 4));
+        gshgeom_path_close(p);
+        fam[0].angle = 135.0;
+        fam[0].offset_across = 2.5;
+        h.family_count = 1;
+      }
+      h.style = pen;
+      h.families = fam;
+      const GSHSCENE_Resource * hr = NULL;
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      GSHSCENE_Paint paint;
+      memset(&paint, 0, sizeof paint);
+      paint.kind = GSHSCENE_PAINT_HATCH;
+      paint.rgba[3] = 1.0;
+      ok = gshscene_store_intern_hatch(f.store, &h, &hr) == GSHSCENE_OK;
+      if (ok) {
+        keep(&f, hr);
+        paint.resource = hr;
+        hatch_expect = hr;
+        hatch_expect_rule = GSHGEOM_FILL_NONZERO;
+        ok = shape && gshscene_list_fill(f.list, shape, NULL, GSHGEOM_FILL_NONZERO, &paint, 0, 0.0) == GSHSCENE_OK &&
+            emit_kind(dir, names[variant], &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -3, -18, 24, 3, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+        hatch_expect = NULL;
+      }
     }
     fixture_end(&f);
   }

@@ -35,7 +35,7 @@ using namespace dxf;
 
 namespace {
 
-/** The scene (seven strokes and two fills): a line, an elbow with a layer and a color, a closed rectangle, a taper, a swell, a tangent arc, a translucent stroke. */
+/** The scene (seven strokes, a hatch and two fills): a line, an elbow with a layer and a color, a closed rectangle, a taper, a swell, a tangent arc, a translucent stroke. */
 void build(Scene & scene) {
   scene.stroke(scene.polyline({P(0, 0), P(10, 0)}), scene.style(2.0), Scene::solid(1, 0, 0));
   scene.stroke(scene.polyline({P(0, 3), P(10, 3), P(10, 13)}), scene.style(1.5), Scene::solid(0.2, 0.4, 0.6), nullptr, 4);
@@ -73,6 +73,24 @@ void build(Scene & scene) {
     gshgeom_path_line_to(p, P(37, 3));
     gshgeom_path_close(p);
   }), GSHGEOM_FILL_NONZERO, Scene::solid(0.5, 0.5, 0.5), nullptr, 2);
+  // A hatch fill: two families (one dashed) over a circle, the pen a lineweight of 0.25 mm.
+  static const double hatch_dashes[2] = {3.0, -1.0};
+  GSHSCENE_Hatch_Family families[2];
+  std::memset(families, 0, sizeof families);
+  families[0].angle = 45.0;
+  families[0].offset_across = 2.0;
+  families[1].angle = 135.0;
+  families[1].origin_x = 0.5;
+  families[1].offset_along = 0.5;
+  families[1].offset_across = 3.0;
+  families[1].dash_count = 2;
+  families[1].dashes = hatch_dashes;
+  GSHSCENE_Paint ink = Scene::solid(0.2, 0.4, 0.6);
+  const GSHSCENE_Resource * hatch = scene.hatch({families[0], families[1]}, scene.style(0.25), GSHSCENE_HATCH_NESTING_RULE, nullptr, &ink);
+  scene.fill_hatched(scene.path([](GSHGEOM_Path * p) {
+    gshgeom_path_arc_center_to(p, P(50, 20), 6.0, 6.0, 0.0, GSHGEOM_ANGLE_DEGREES, 0.0, 360.0, nullptr);
+    gshgeom_path_close(p);
+  }), GSHGEOM_FILL_NONZERO, hatch, 1.0, nullptr, 1);
   scene.fill(scene.path([](GSHGEOM_Path * p) {
     gshgeom_path_move_to(p, P(36, 26));
     gshgeom_path_line_to(p, P(36 + 5.0 * 0.8660254037844387, 26 + 2.5));
@@ -100,7 +118,7 @@ TEST(Golden, TheSceneIsWrittenTheSameWhateverTheRunAndTheThread) {
   EXPECT_EQ(a.bytes, c.bytes);
   std::vector<Tag> tags;
   ASSERT_TRUE(parse(a.bytes, tags));
-  EXPECT_EQ(entities(tags).size(), 9u);
+  EXPECT_EQ(entities(tags).size(), 10u);
   // `make check-oracle` reads this very document with the independent readers.
   if (const char * dir = std::getenv("GSHDXF_GOLDEN_DIR")) {
     std::string base = std::string(dir) + "/golden";
@@ -111,7 +129,7 @@ TEST(Golden, TheSceneIsWrittenTheSameWhateverTheRunAndTheThread) {
     f = std::fopen((base + ".expect.json").c_str(), "wb");
     ASSERT_NE(f, nullptr);
     std::fputs("{\"insunits\": 4, \"entities\": [", f);
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 10; i++) {
       std::fputs(i ? (i < 7 ? ", {\"type\": \"LWPOLYLINE\"}" : ", {\"type\": \"HATCH\"}")
                    : "{\"type\": \"LWPOLYLINE\"}", f);
     }
@@ -119,7 +137,7 @@ TEST(Golden, TheSceneIsWrittenTheSameWhateverTheRunAndTheThread) {
     std::fclose(f);
   }
   // The pinned hash: FNV-1a 64 of the document.
-  EXPECT_EQ(a.hash, UINT64_C(0x278f6226c329a11c)) << "hash " << std::hex << a.hash;
+  EXPECT_EQ(a.hash, UINT64_C(0x22c835f8eac28863)) << "hash " << std::hex << a.hash;
 }
 
 int main(int argc, char ** argv) {

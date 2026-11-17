@@ -157,6 +157,37 @@ public:
       const GSHGEOM_Map * map = nullptr, int32_t layer = 0, double depth = 0.0) {
     EXPECT_EQ(gshscene_list_stroke(list, line, st, map, &paint, layer, depth), GSHSCENE_OK);
   }
+  /** A hatch of @p families with the pen @p pen (a stroke style) and @p ink, nesting and map as given. */
+  const GSHSCENE_Resource * hatch(const std::vector<GSHSCENE_Hatch_Family> & families, const GSHSCENE_Resource * pen,
+      uint32_t nesting = GSHSCENE_HATCH_NESTING_RULE, const GSHGEOM_Map * map = nullptr,
+      const GSHSCENE_Paint * ink = nullptr) {
+    GSHSCENE_Hatch h;
+    gshscene_hatch_init(&h);
+    h.style = pen;
+    h.nesting = nesting;
+    if (map) {
+      h.map = *map;
+    }
+    if (ink) {
+      h.ink = *ink;
+    }
+    h.family_count = families.size();
+    h.families = families.data();
+    const GSHSCENE_Resource * r = nullptr;
+    EXPECT_EQ(gshscene_store_intern_hatch(store, &h, &r), GSHSCENE_OK);
+    held.push_back(r);
+    return r;
+  }
+  /** A fill painted with the hatch @p h (its alpha multiplier @p alpha). */
+  void fill_hatched(const GSHSCENE_Resource * shape, GSHGEOM_Fill_Rule rule, const GSHSCENE_Resource * h,
+      double alpha = 1.0, const GSHGEOM_Map * map = nullptr, int32_t layer = 0) {
+    GSHSCENE_Paint p;
+    std::memset(&p, 0, sizeof p);
+    p.kind = GSHSCENE_PAINT_HATCH;
+    p.resource = h;
+    p.rgba[3] = alpha;
+    EXPECT_EQ(gshscene_list_fill(list, shape, map, rule, &p, layer, 0.0), GSHSCENE_OK);
+  }
   void fill(const GSHSCENE_Resource * shape, GSHGEOM_Fill_Rule rule, const GSHSCENE_Paint & paint,
       const GSHGEOM_Map * map = nullptr, int32_t layer = 0, double depth = 0.0) {
     EXPECT_EQ(gshscene_list_fill(list, shape, map, rule, &paint, layer, depth), GSHSCENE_OK);
