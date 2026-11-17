@@ -301,6 +301,43 @@ static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, c
   return r;
 }
 
+/**
+ * Whether the block of the group pushed at the unit being visited (chain depth @p count) holds exactly one leaf, a fill or a stroke,
+ * with groups around it and nothing else: no second leaf, no instance, clip, or placeholder.  Such a group composites to the leaf
+ * with its alpha multiplied by the group's opacity, which a DXF entity states (its transparency).
+ */
+static int single_leaf(const Gshdxf_Run * run, size_t count) {
+  const GSHSCENE_List * list = run->walk.lists[count - 1];
+  size_t n = gshscene_list_count(list);
+  size_t depth = 1;
+  int leaves = 0;
+  for (size_t i = run->walk.chain[count - 1] + 1; i < n; i++) {
+    const GSHSCENE_Item * it = NULL;
+    if (gshscene_list_item(list, i, &it) != GSHSCENE_OK) {
+      return 0;
+    }
+    switch (it->kind) {
+      case GSHSCENE_ITEM_GROUP_PUSH:
+        depth++;
+        break;
+      case GSHSCENE_ITEM_GROUP_POP:
+        if (--depth == 0) {
+          return leaves == 1;
+        }
+        break;
+      case GSHSCENE_ITEM_FILL:
+      case GSHSCENE_ITEM_STROKE:
+        if (++leaves > 1) {
+          return 0;
+        }
+        break;
+      default:
+        return 0;
+    }
+  }
+  return 0;
+}
+
 static GSHSCENE_Result unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
   if (skip_step(run, item, count)) {
     return GSHSCENE_OK;
@@ -319,17 +356,30 @@ static GSHSCENE_Result unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const 
   }
   switch (item->kind) {
     case GSHSCENE_ITEM_GROUP_PUSH:
-      if (item->group.opacity != 1.0) {
-        /* Nothing a DXF entity list can say composites a translucent group (design.md, groups). */
+      if (item->group.opacity != 1.0 && !single_leaf(run, count)) {
+        /* Nothing a DXF entity list can say composites a translucent group of several things (design.md, groups). */
         return refuse_here(run, item, chain, count, GSHSCENE_REASON_COMPOSITE);
       }
-      run->groups_open++;
+      /* A group of one leaf is that leaf with its alpha scaled (the group is isolated, source-over, with no mask or filter: the
+       * plan refused anything else), so the opacity is carried to the leaf, which takes it into its color. */
+      if (run->groups_open == run->opacity_cap) {
+        /* Groups nest to any depth (the walk's capacity counts instances only), so the stack grows. */
+        size_t cap = run->opacity_cap ? run->opacity_cap * 2 : 16;
+        double * grown = run->sink->alloc.realloc_fn(run->sink->alloc.ctx, run->opacity_stack, cap * sizeof *grown);
+        if (!grown) {
+          return GSHSCENE_ERR_OOM;
+        }
+        run->opacity_stack = grown;
+        run->opacity_cap = cap;
+      }
+      run->opacity_stack[run->groups_open++] = run->opacity;
+      run->opacity *= item->group.opacity;
       return GSHSCENE_OK;
     case GSHSCENE_ITEM_GROUP_POP:
       if (run->groups_open == 0) {
         return GSHSCENE_ERR_INTERNAL;
       }
-      run->groups_open--;
+      run->opacity = run->opacity_stack[--run->groups_open];
       return GSHSCENE_OK;
     case GSHSCENE_ITEM_INSTANCE:
       return GSHSCENE_OK; /* the walk enters the picture; its items are composed through this map */
@@ -362,6 +412,7 @@ static void run_free(Gshdxf_Run * run) {
   a->free_fn(a->ctx, run->maps);
   a->free_fn(a->ctx, run->walk_memory);
   a->free_fn(a->ctx, run->stop);
+  a->free_fn(a->ctx, run->opacity_stack);
   a->free_fn(a->ctx, run);
 }
 

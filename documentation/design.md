@@ -39,8 +39,14 @@ refused by the planning pass with the contract's own reasons: `ITEM_KIND`, `COMP
 with its block, so nothing is ever drawn unclipped.
 
 **Groups.** A group of opacity 1, source-over, isolated, with no mask or filter is transparent to the writer. A group of
-opacity below 1 would need compositing a DXF entity list cannot state, so the sink refuses it while drawing
-(`COMPOSITE`, the group's chain) and skips its block; under `STRICT` that stops the render.
+opacity below 1 over **exactly one leaf**, a fill or a stroke, with only groups around it, is that leaf with its alpha
+multiplied by the group's opacity: an isolated source-over group of one shape composites to the shape's coverage scaled by
+the opacity, which is what the entity's transparency (group 440) states. Groups nest and the opacities multiply, each pop
+restoring the product before its push. A group of opacity below 1 over anything else (two leaves, whose overlap would
+composite as one picture, an instance, a clip, an empty block) would need compositing a DXF entity list cannot state, so
+the sink refuses it while drawing (`COMPOSITE`, the group's chain) and skips its block; under `STRICT` that stops the
+render. The count of leaves is of the group's whole block, nested groups included, so a leaf beside a nested group is a
+second leaf.
 
 ## Strokes
 

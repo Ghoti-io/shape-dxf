@@ -240,6 +240,140 @@ TEST(Document, ATranslucentGroupIsRefusedWithItsBlockAndAnOpaqueOneIsTransparent
   EXPECT_EQ(tags.back(), Tag(0, "EOF"));
 }
 
+namespace {
+
+void push_group(Scene & scene, double opacity, int32_t layer = 0) {
+  GSHSCENE_Group g;
+  std::memset(&g, 0, sizeof g);
+  g.opacity = opacity;
+  ASSERT_EQ(gshscene_list_group_push(scene.list, &g, layer, 0.0), GSHSCENE_OK);
+}
+
+std::vector<Entity> rendered(Scene & scene, Result & r) {
+  scene.close();
+  render(scene, r);
+  EXPECT_EQ(r.result, GSHSCENE_OK);
+  std::vector<Tag> tags;
+  EXPECT_TRUE(parse(r.bytes, tags));
+  return entities(tags);
+}
+
+} // namespace
+
+TEST(Document, AGroupOfOneFillIsThatFillWithItsAlphaScaled) {
+  Scene grouped;
+  push_group(grouped, 0.5);
+  grouped.fill(grouped.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(1, 0, 0, 0.5));
+  ASSERT_EQ(gshscene_list_group_pop(grouped.list), GSHSCENE_OK);
+  Result a;
+  std::vector<Entity> ea = rendered(grouped, a);
+  ASSERT_EQ(ea.size(), 1u);
+  EXPECT_EQ(count_entries(a.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_COMPOSITE), 0u);
+
+  Scene direct; // the same picture without the group: the leaf at alpha 0.25
+  direct.fill(direct.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(1, 0, 0, 0.25));
+  Result b;
+  std::vector<Entity> eb = rendered(direct, b);
+  ASSERT_EQ(eb.size(), 1u);
+  EXPECT_EQ(ea[0].get(440), eb[0].get(440)) << "the group's opacity times the fill's alpha";
+  EXPECT_EQ(ea[0].get(440), std::to_string(0x02000000 | 64));
+  EXPECT_EQ(ea[0].get(62), eb[0].get(62));
+}
+
+TEST(Document, NestedGroupsEachOfOneLeafMultiplyAndAPopRestoresTheOpacity) {
+  Scene scene;
+  push_group(scene, 0.5);
+  push_group(scene, 0.5);
+  scene.fill(scene.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(0, 0, 1));
+  ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+  ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+  scene.fill(scene.square(20, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(0, 0, 1));
+  Result r;
+  std::vector<Entity> e = rendered(scene, r);
+  ASSERT_EQ(e.size(), 2u);
+  EXPECT_EQ(e[0].get(440), std::to_string(0x02000000 | 64)) << "one half times one half";
+  EXPECT_EQ(e[1].get(440), "<none>") << "after the groups the fill is opaque again";
+}
+
+TEST(Document, AnInnerGroupOfOpacityOneRestoresTheOuterOpacityAtItsPop) {
+  Scene scene;
+  push_group(scene, 0.5);
+  push_group(scene, 1.0);
+  ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+  scene.fill(scene.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(0, 0, 1));
+  ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+  Result r;
+  std::vector<Entity> e = rendered(scene, r);
+  ASSERT_EQ(e.size(), 1u);
+  EXPECT_EQ(e[0].get(440), std::to_string(0x02000000 | 128)) << "the empty inner group changed nothing for the leaf after it";
+}
+
+TEST(Document, GroupsNestToAnyDepthWithTheOpacityStackGrowing) {
+  Scene scene;
+  const int depth = 100;
+  for (int i = 0; i < depth; i++) {
+    push_group(scene, 1.0);
+  }
+  push_group(scene, 0.5);
+  scene.fill(scene.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(0, 0, 1));
+  for (int i = 0; i <= depth; i++) {
+    ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+  }
+  Result r;
+  std::vector<Entity> e = rendered(scene, r);
+  ASSERT_EQ(e.size(), 1u);
+  EXPECT_EQ(e[0].get(440), std::to_string(0x02000000 | 128));
+}
+
+TEST(Document, AGroupOfOneStrokeIsThatStrokeWithItsAlphaScaled) {
+  Scene scene;
+  push_group(scene, 0.5);
+  scene.stroke(scene.polyline({P(0, 0), P(10, 0)}), scene.style(1.0), Scene::solid(0, 0, 0));
+  ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+  Result r;
+  std::vector<Entity> e = rendered(scene, r);
+  ASSERT_EQ(e.size(), 1u);
+  EXPECT_EQ(e[0].type, "LWPOLYLINE");
+  EXPECT_EQ(e[0].get(440), std::to_string(0x02000000 | 128));
+}
+
+TEST(Document, AGroupOfTwoLeavesOrAnInstanceOrAnEmptyOneIsStillRefusedWithItsBlock) {
+  {
+    Scene scene;
+    push_group(scene, 0.5);
+    scene.fill(scene.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(1, 0, 0));
+    scene.fill(scene.square(5, 5, 10), GSHGEOM_FILL_NONZERO, Scene::solid(0, 1, 0));
+    ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+    Result r;
+    EXPECT_TRUE(rendered(scene, r).empty()) << "two leaves overlap, and the sum of their alphas is not the group's";
+    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_COMPOSITE), 1u);
+  }
+  {
+    Scene scene;
+    push_group(scene, 0.5);
+    push_group(scene, 1.0);
+    scene.fill(scene.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(1, 0, 0));
+    ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+    scene.fill(scene.square(5, 5, 10), GSHGEOM_FILL_NONZERO, Scene::solid(0, 1, 0));
+    ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+    Result r;
+    EXPECT_TRUE(rendered(scene, r).empty()) << "a leaf beside a nested group is a second leaf";
+    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_COMPOSITE), 1u);
+  }
+  {
+    Scene scene;
+    push_group(scene, 0.5);
+    ASSERT_EQ(gshscene_list_clip_push(scene.list, scene.square(0, 0, 10), nullptr, GSHGEOM_FILL_NONZERO, 0, 0.0), GSHSCENE_OK);
+    scene.fill(scene.square(0, 0, 10), GSHGEOM_FILL_NONZERO, Scene::solid(1, 0, 0));
+    ASSERT_EQ(gshscene_list_clip_pop(scene.list), GSHSCENE_OK);
+    ASSERT_EQ(gshscene_list_group_pop(scene.list), GSHSCENE_OK);
+    Result r;
+    EXPECT_TRUE(rendered(scene, r).empty());
+    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_COMPOSITE), 1u)
+        << "a clip in the block is not a leaf: the group is refused, as well as the clip";
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

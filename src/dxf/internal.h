@@ -198,7 +198,9 @@ typedef struct Gshdxf_Run {
   size_t done;
   size_t groups_open;
   GSHGEOM_Map target_map; ///< The target's map followed by the y flip: model space to DXF space.
-  double opacity;         ///< The opacity of the group in force (1: groups below 1 are refused).
+  double opacity;         ///< The product of the opacities of the groups in force, each of which holds one solid leaf and so folds into it.
+  size_t opacity_cap;
+  double * opacity_stack; ///< `opacity` before each open group's push, so a pop restores it exactly.
 } Gshdxf_Run;
 
 /** Take the next entity handle. */

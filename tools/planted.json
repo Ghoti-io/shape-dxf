@@ -174,8 +174,8 @@
  {
   "id": "snk-translucent-group-drawn",
   "file": "dxf/sink.c",
-  "find": "      if (item->group.opacity != 1.0) {",
-  "replace": "      if (item->group.opacity < 0.0) {",
+  "find": "      if (item->group.opacity != 1.0 && !single_leaf(run, count)) {",
+  "replace": "      if (item->group.opacity < 0.0 && !single_leaf(run, count)) {",
   "tests": [
    "testDocument"
   ]
@@ -2157,5 +2157,105 @@
    "testStroke"
   ],
   "equivalent": "without the guard a subpath of no segments goes on to the point rule, which returns the same OK with nothing drawn; what the guard prevents is taking an offset from a null segment array, which only an undefined-behavior sanitizer sees (make test-asan, and the fuzz target's build)"
+ },
+ {
+  "id": "fold-always-refuse",
+  "file": "dxf/sink.c",
+  "find": "item->group.opacity != 1.0 && !single_leaf(run, count)",
+  "replace": "item->group.opacity != 1.0 && 1",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-never-refuse",
+  "file": "dxf/sink.c",
+  "find": "item->group.opacity != 1.0 && !single_leaf(run, count)",
+  "replace": "item->group.opacity != 1.0 && 0",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-two-leaves",
+  "file": "dxf/sink.c",
+  "find": "if (++leaves > 1) {",
+  "replace": "if (++leaves > 2) {",
+  "tests": [
+   "testDocument"
+  ],
+  "equivalent": "a second leaf past the counter's limit still makes the count two, and the closing test `leaves == 1` refuses it; the early return only saves the walk"
+ },
+ {
+  "id": "fold-no-leaf-needed",
+  "file": "dxf/sink.c",
+  "find": "return leaves == 1;",
+  "replace": "return leaves <= 1;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-opacity-replaced",
+  "file": "dxf/sink.c",
+  "find": "run->opacity *= item->group.opacity;",
+  "replace": "run->opacity = item->group.opacity;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-pop-no-restore",
+  "file": "dxf/sink.c",
+  "find": "run->opacity = run->opacity_stack[--run->groups_open];",
+  "replace": "--run->groups_open;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-stack-slot",
+  "file": "dxf/sink.c",
+  "find": "run->opacity_stack[run->groups_open++] = run->opacity;",
+  "replace": "run->opacity_stack[run->groups_open++] = 1.0;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-other-item-ok",
+  "file": "dxf/sink.c",
+  "find": "      default:\n        return 0;\n    }\n  }\n  return 0;",
+  "replace": "      default:\n        break;\n    }\n  }\n  return 0;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-depth-not-counted",
+  "file": "dxf/sink.c",
+  "find": "      case GSHSCENE_ITEM_GROUP_PUSH:\n        depth++;",
+  "replace": "      case GSHSCENE_ITEM_GROUP_PUSH:\n        depth += 0;",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-stroke-not-leaf",
+  "file": "dxf/sink.c",
+  "find": "      case GSHSCENE_ITEM_FILL:\n      case GSHSCENE_ITEM_STROKE:\n        if (++leaves",
+  "replace": "      case GSHSCENE_ITEM_FILL:\n        if (++leaves",
+  "tests": [
+   "testDocument"
+  ]
+ },
+ {
+  "id": "fold-stack-never-grows",
+  "file": "dxf/sink.c",
+  "find": "size_t cap = run->opacity_cap ? run->opacity_cap * 2 : 16;",
+  "replace": "size_t cap = 16;",
+  "tests": [
+   "testDocument"
+  ]
  }
 ]
