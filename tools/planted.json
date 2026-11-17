@@ -2118,5 +2118,44 @@
    "testText"
   ],
   "equivalent": "a byte 0xc0 or 0xc1 starts an overlong form; the continuation check then returns U+FFFD or the overlong test catches it"
+ },
+ {
+  "id": "geom-singular-arc-not-lowered",
+  "file": "dxf/geom.c",
+  "find": "if ((map->kind & GSHGEOM_MAP_SINGULAR) && gshgeom_path_dimension(path) == 2) {",
+  "replace": "if (0 && (map->kind & GSHGEOM_MAP_SINGULAR) && gshgeom_path_dimension(path) == 2) {",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "geom-after-close-is-internal",
+  "file": "dxf/geom.c",
+  "find": "      if (g->sub_count == 0) {\n        gshdxf_geom_free(g);\n        return GSHSCENE_ERR_INTERNAL; /* a path begins with a move */",
+  "replace": "      if (1) {\n        gshdxf_geom_free(g);\n        return GSHSCENE_ERR_INTERNAL; /* a path begins with a move */",
+  "tests": [
+   "testFill",
+   "testStroke"
+  ]
+ },
+ {
+  "id": "geom-after-close-start-is-origin",
+  "file": "dxf/geom.c",
+  "find": "      fresh->start = current;",
+  "replace": "      fresh->start = (GSHGEOM_Point){0, 0, 0};",
+  "tests": [
+   "testStroke",
+   "testFill"
+  ]
+ },
+ {
+  "id": "str-lone-move-guard",
+  "file": "dxf/stroke.c",
+  "find": "  if (n == 0) {\n    return GSHSCENE_OK; /* a lone move",
+  "replace": "  if (n == 0 && 0) {\n    return GSHSCENE_OK; /* a lone move",
+  "tests": [
+   "testStroke"
+  ],
+  "equivalent": "without the guard a subpath of no segments goes on to the point rule, which returns the same OK with nothing drawn; what the guard prevents is taking an offset from a null segment array, which only an undefined-behavior sanitizer sees (make test-asan, and the fuzz target's build)"
  }
 ]

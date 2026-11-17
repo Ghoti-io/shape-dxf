@@ -463,6 +463,46 @@ TEST(Fill, ALoopWithNoAreaDrawsNothingAndIsNoRefusal) {
   EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 0u);
 }
 
+TEST(Fill, AnArcUnderASingularMapHasNoAreaAndDrawsNothing) {
+  /* A singular map flattens an arc to a segment, which an arc edge cannot state; the fill covers nothing and is no error. */
+  Scene scene;
+  const GSHSCENE_Resource * d = scene.path([](GSHGEOM_Path * p) {
+    gshgeom_path_move_to(p, P(0, 0));
+    gshgeom_path_arc_bulge_to(p, P(10, 0), 0.5);
+    gshgeom_path_close(p);
+  });
+  GSHGEOM_Map flat;
+  ASSERT_EQ(gshgeom_map_scale(2, 0.0, 1.0, 1.0, &flat), GSHGEOM_OK);
+  scene.fill(d, NZ, Scene::solid(0, 0, 0), &flat);
+  scene.fill(d, NZ, Scene::solid(1, 0, 0));
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 1u) << "the same shape under the identity is drawn";
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 0u);
+}
+
+TEST(Fill, ADrawingVerbAfterACloseBeginsANewSubpathAtItsStart) {
+  /* The model path's rule (shape-geometry's path.h): after a close the current point is the subpath's start. */
+  Scene scene;
+  scene.fill(scene.path([](GSHGEOM_Path * p) {
+    gshgeom_path_move_to(p, P(0, 0));
+    gshgeom_path_line_to(p, P(4, 0));
+    gshgeom_path_line_to(p, P(4, 4));
+    gshgeom_path_close(p);
+    gshgeom_path_line_to(p, P(-4, 0)); /* a second subpath from (0, 0) */
+    gshgeom_path_line_to(p, P(-4, -4));
+    gshgeom_path_close(p);
+  }), NZ, Scene::solid(0, 0, 0));
+  Result r;
+  scene.close();
+  render(scene, r);
+  EXPECT_EQ(r.result, GSHSCENE_OK) << "no internal error for a path the model allows";
+  /* The two triangles meet at their shared start, which the writer cannot certify as separate loops: refused, never drawn wrong. */
+  std::vector<Tag> tags;
+  ASSERT_TRUE(parse(r.bytes, tags));
+  EXPECT_EQ(entities(tags).size() + count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 1u);
+}
+
 TEST(Fill, AFillOfAThinSliverIsRefusedRatherThanWrittenWithAPossibleCrossing) {
   // Two loops 1e-9 apart on a unit scale: closer than the test can certify.
   Scene scene;

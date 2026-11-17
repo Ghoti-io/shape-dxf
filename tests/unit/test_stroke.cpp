@@ -891,6 +891,42 @@ TEST(Stroke, ALimitLeavesRoomForTheItemsThatFit) {
   EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_RESOURCE_LIMIT), 1u);
 }
 
+TEST(Stroke, ADrawingVerbAfterACloseIsAnOpenSubpathFromTheClosedOnesStart) {
+  Scene scene;
+  scene.stroke(scene.path([](GSHGEOM_Path * p) {
+    gshgeom_path_move_to(p, P(2, 3));
+    gshgeom_path_line_to(p, P(6, 3));
+    gshgeom_path_line_to(p, P(2, 7));
+    gshgeom_path_close(p);
+    gshgeom_path_line_to(p, P(-1, 3));
+    gshgeom_path_line_to(p, P(2, 6));
+    gshgeom_path_close(p);
+    gshgeom_path_line_to(p, P(2, 9));
+  }), scene.style(1.0), Scene::solid(0, 0, 0));
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 3u);
+  EXPECT_EQ(e[0].get(90), "3");
+  EXPECT_EQ(e[0].get(70), "1") << "the triangle is closed";
+  EXPECT_EQ(e[1].get(90), "3") << "a second closed subpath, closing back to where the first began, not to the origin";
+  EXPECT_EQ(e[1].get(70), "1");
+  EXPECT_EQ(e[1].real(10, 0), 2.0) << "it begins where the closed subpath began";
+  EXPECT_EQ(e[1].real(20, 0), -3.0);
+  EXPECT_EQ(e[1].real(10, 1), -1.0);
+  EXPECT_EQ(e[2].get(90), "2");
+  EXPECT_EQ(e[2].get(70), "0") << "and the segment after the second close starts at the same point";
+  EXPECT_EQ(e[2].real(10, 0), 2.0);
+  EXPECT_EQ(e[2].real(20, 0), -3.0);
+}
+
+TEST(Stroke, APathOfOnlyAMoveDrawsNothing) {
+  /* No segment at all: the geometry the writer builds holds no segment array. */
+  Scene scene;
+  scene.stroke(scene.path([](GSHGEOM_Path * p) { gshgeom_path_move_to(p, P(1, 1)); }), scene.style(1.0), Scene::solid(0, 0, 0));
+  Result r;
+  EXPECT_TRUE(draw(scene, r).empty());
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -153,13 +153,13 @@ static GSHSCENE_Result subpath(Gshdxf_Run * run, const Gshdxf_Geom * g, const Gs
     const GSHSCENE_Stroke_Style * st, const GSHGEOM_Width_Stop * stops, size_t nstops, double scale, Piece * out,
     int * ok, double * max_width) {
   const GSHSCENE_Allocator * a = &run->sink->alloc;
-  const Gshdxf_Seg * segs = g->segs + sub->first;
   size_t n = sub->count;
   *ok = 0;
   out->count = 0;
   if (n == 0) {
-    return GSHSCENE_OK;
+    return GSHSCENE_OK; /* a lone move has no segments, and g->segs may be NULL: no offset is taken from it */
   }
+  const Gshdxf_Seg * segs = g->segs + sub->first;
   int profile = nstops > 0;
   /* A subpath whose every segment has no length is a point, and a butt cap draws nothing of a point (SVG 2). */
   int point = 1;

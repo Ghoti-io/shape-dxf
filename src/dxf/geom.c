@@ -115,7 +115,37 @@ static int same_point(GSHGEOM_Point p, GSHGEOM_Point q) {
   return p.x == q.x && p.y == q.y;
 }
 
+static GSHSCENE_Result build_from(Gshdxf_Geom * g, const GSHSCENE_Allocator * alloc, const GSHGEOM_Path * path,
+    const GSHGEOM_Map * map);
+
 GSHSCENE_Result gshdxf_geom_build(Gshdxf_Geom * g, const GSHSCENE_Allocator * alloc, const GSHGEOM_Path * path,
+    const GSHGEOM_Map * map) {
+  /* A singular map flattens an arc to a segment, which an arc cannot state (shape-geometry's gshgeom_arc_map says INVALID); the
+   * arc's pieces are curves, which a singular map takes like any other, so such a path is built from its lowered copy. */
+  if ((map->kind & GSHGEOM_MAP_SINGULAR) && gshgeom_path_dimension(path) == 2) {
+    int has_arc = 0;
+    size_t n = gshgeom_path_element_count(path);
+    for (size_t i = 0; i < n && !has_arc; i++) {
+      GSHGEOM_Verb verb;
+      has_arc = gshgeom_path_verb(path, i, &verb) == GSHGEOM_OK && verb == GSHGEOM_VERB_ARC;
+    }
+    if (has_arc) {
+      GSHGEOM_Path * lowered = NULL;
+      GSHSCENE_Result r = from_geom(gshgeom_path_lower_arcs(path, alloc, NULL, &lowered));
+      if (r != GSHSCENE_OK) {
+        memset(g, 0, sizeof *g);
+        g->alloc = alloc;
+        return r;
+      }
+      r = build_from(g, alloc, lowered, map);
+      gshgeom_path_destroy(lowered);
+      return r;
+    }
+  }
+  return build_from(g, alloc, path, map);
+}
+
+static GSHSCENE_Result build_from(Gshdxf_Geom * g, const GSHSCENE_Allocator * alloc, const GSHGEOM_Path * path,
     const GSHGEOM_Map * map) {
   memset(g, 0, sizeof *g);
   g->alloc = alloc;
@@ -149,8 +179,21 @@ GSHSCENE_Result gshdxf_geom_build(Gshdxf_Geom * g, const GSHSCENE_Allocator * al
       continue;
     }
     if (!open) {
-      gshdxf_geom_free(g);
-      return GSHSCENE_ERR_INTERNAL; /* a path begins with a move */
+      /* A drawing verb after a close begins a new subpath at the closed one's start (shape-geometry's path.h), which is where the
+       * current point is. */
+      if (g->sub_count == 0) {
+        gshdxf_geom_free(g);
+        return GSHSCENE_ERR_INTERNAL; /* a path begins with a move */
+      }
+      if (!grow_subs(g)) {
+        gshdxf_geom_free(g);
+        return GSHSCENE_ERR_OOM;
+      }
+      Gshdxf_Sub * fresh = &g->subs[g->sub_count++];
+      memset(fresh, 0, sizeof *fresh);
+      fresh->start = current;
+      fresh->first = g->seg_count;
+      open = 1;
     }
     if (!grow_segs(g)) {
       gshdxf_geom_free(g);
