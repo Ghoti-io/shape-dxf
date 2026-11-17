@@ -35,7 +35,7 @@ using namespace dxf;
 
 namespace {
 
-/** The scene (six strokes and two fills): a line, an elbow with a layer and a color, a closed rectangle, a taper, a swell, a tangent arc, a translucent stroke. */
+/** The scene (seven strokes and two fills): a line, an elbow with a layer and a color, a closed rectangle, a taper, a swell, a tangent arc, a translucent stroke. */
 void build(Scene & scene) {
   scene.stroke(scene.polyline({P(0, 0), P(10, 0)}), scene.style(2.0), Scene::solid(1, 0, 0));
   scene.stroke(scene.polyline({P(0, 3), P(10, 3), P(10, 13)}), scene.style(1.5), Scene::solid(0.2, 0.4, 0.6), nullptr, 4);
@@ -52,6 +52,14 @@ void build(Scene & scene) {
     gshgeom_path_arc_center_to(p, P(6, 58), 3.0, 3.0, 0.0, GSHGEOM_ANGLE_DEGREES, 270.0, 180.0, nullptr);
     gshgeom_path_line_to(p, P(0, 61));
   }), scene.style(1.2), Scene::solid(1, 1, 0));
+  // A dashed stroke: a linetype of a rotated cycle.
+  static const double dashes[4] = {3.0, 1.0, 1.0, 1.0};
+  scene.stroke(scene.polyline({P(20, 0), P(30, 0), P(30, 8)}),
+      scene.style(0.8, [&](GSHSCENE_Stroke_Style & s) {
+        s.dash_count = 4;
+        s.dashes = dashes;
+        s.dash_offset = 3.5;
+      }), Scene::solid(0, 0, 1));
   // Two fills: a square with a hole (opposite winding, nonzero) and a sector of a turned ellipse (an edge path with an ellipse edge).
   scene.fill(scene.path([](GSHGEOM_Path * p) {
     gshgeom_path_move_to(p, P(30, 0));
@@ -92,7 +100,7 @@ TEST(Golden, TheSceneIsWrittenTheSameWhateverTheRunAndTheThread) {
   EXPECT_EQ(a.bytes, c.bytes);
   std::vector<Tag> tags;
   ASSERT_TRUE(parse(a.bytes, tags));
-  EXPECT_EQ(entities(tags).size(), 8u);
+  EXPECT_EQ(entities(tags).size(), 9u);
   // `make check-oracle` reads this very document with the independent readers.
   if (const char * dir = std::getenv("GSHDXF_GOLDEN_DIR")) {
     std::string base = std::string(dir) + "/golden";
@@ -103,15 +111,15 @@ TEST(Golden, TheSceneIsWrittenTheSameWhateverTheRunAndTheThread) {
     f = std::fopen((base + ".expect.json").c_str(), "wb");
     ASSERT_NE(f, nullptr);
     std::fputs("{\"insunits\": 4, \"entities\": [", f);
-    for (int i = 0; i < 8; i++) {
-      std::fputs(i ? (i < 6 ? ", {\"type\": \"LWPOLYLINE\"}" : ", {\"type\": \"HATCH\"}")
+    for (int i = 0; i < 9; i++) {
+      std::fputs(i ? (i < 7 ? ", {\"type\": \"LWPOLYLINE\"}" : ", {\"type\": \"HATCH\"}")
                    : "{\"type\": \"LWPOLYLINE\"}", f);
     }
     std::fputs("]}\n", f);
     std::fclose(f);
   }
   // The pinned hash: FNV-1a 64 of the document.
-  EXPECT_EQ(a.hash, UINT64_C(0x9158a7c0aece0269)) << "hash " << std::hex << a.hash;
+  EXPECT_EQ(a.hash, UINT64_C(0x278f6226c329a11c)) << "hash " << std::hex << a.hash;
 }
 
 int main(int argc, char ** argv) {

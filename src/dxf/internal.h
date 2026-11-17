@@ -110,11 +110,21 @@ enum {
   GSHDXF_H_FIRST_ENTITY = 0x100
 };
 
+/** A linetype the entities name: a dash pattern in DXF units (positive a dash, negative a space), named by its content. */
+typedef struct Gshdxf_Pattern {
+  uint64_t key;      ///< FNV-1a 64 of the elements' bits.
+  double * elements;
+  size_t count;
+  char name[24];     ///< "D" and the key in 16 hex digits.
+} Gshdxf_Pattern;
+
 /** What the document needs to know beyond its entities. */
 typedef struct Gshdxf_Doc {
   uint32_t unit;            ///< A GSHSCENE_Unit: $INSUNITS and $MEASUREMENT.
   int32_t * layers;         ///< The item layers used, ascending, without 0 (written as "L<n>").
   size_t layer_count;
+  const Gshdxf_Pattern * patterns; ///< The linetypes the entities name, in order of first use.
+  size_t pattern_count;
   int extents_empty;        ///< No entity: $EXTMIN and $EXTMAX stay at DXF's "none" values.
   double min[2];            ///< The extents of what was written, DXF space.
   double max[2];
@@ -151,6 +161,9 @@ typedef struct Gshdxf_Run {
   int32_t * layers;       ///< The item layers used, ascending, without 0 (written as "L<n>").
   size_t layer_count;
   size_t layer_capacity;
+  Gshdxf_Pattern * patterns;
+  size_t pattern_count;
+  size_t pattern_capacity;
   int extents_empty;
   double min[2];
   double max[2];
@@ -171,6 +184,13 @@ typedef struct Gshdxf_Run {
 uint64_t gshdxf_run_handle(Gshdxf_Run * run);
 /** Note that an item is on @p layer (it gets a layer record).  ::GSHSCENE_ERR_OOM on failure. */
 GSHSCENE_Result gshdxf_run_layer(Gshdxf_Run * run, int32_t layer);
+/**
+ * The linetype of @p elements (DXF units, alternately dash and space, the first a dash or a space as the phase makes it):
+ * registered once by content.  @p name receives its name.  ::GSHSCENE_ERR_OOM on failure.
+ */
+GSHSCENE_Result gshdxf_run_pattern(Gshdxf_Run * run, const double * elements, size_t count, const char ** name);
+/** Drop the linetypes registered after the first @p mark: a stroke that is not written leaves none behind. */
+void gshdxf_run_pattern_truncate(Gshdxf_Run * run, size_t mark);
 /** Grow the extents by a point of DXF space. */
 void gshdxf_run_extend(Gshdxf_Run * run, double x, double y);
 
@@ -194,7 +214,7 @@ GSHSCENE_Result gshdxf_color_resolve(const GSHSCENE_Paint * paint, const GSHSCEN
 /* --- entities --------------------------------------------------------------------------------- */
 
 /** The tags every entity starts with, through its color and transparency. */
-void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color);
+void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color, const char * linetype);
 
 /** One vertex of a polyline. */
 typedef struct Gshdxf_Vertex {
@@ -206,10 +226,11 @@ typedef struct Gshdxf_Vertex {
 
 /**
  * Write an LWPOLYLINE.  With @p per_vertex_widths the vertices' widths are written (groups 40 and 41); else @p const_width is
- * (group 43) when it is not 0.
+ * (group 43) when it is not 0.  A @p linetype names the entity's dash pattern (group 6) and sets PLINEGEN, so that the
+ * pattern runs on through the vertices instead of starting again at each.
  */
 void gshdxf_ent_lwpolyline(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, const Gshdxf_Vertex * v,
-    size_t count, int closed, int per_vertex_widths, double const_width);
+    size_t count, int closed, int per_vertex_widths, double const_width, const char * linetype);
 
 /* --- strokes ---------------------------------------------------------------------------------- */
 

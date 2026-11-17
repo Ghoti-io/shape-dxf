@@ -312,6 +312,55 @@ static GSHSCENE_Result subpath(Gshdxf_Run * run, const Gshdxf_Geom * g, const Gs
   return GSHSCENE_OK;
 }
 
+/**
+ * The dash cycle of @p st as a linetype: its lengths times @p scale, alternately a dash and a space, rotated so that
+ * the pattern's start is the style's offset into it (the pattern at distance `s` along a subpath is the cycle at
+ * `offset + s`).  The first element is a dash or, when the offset falls in a space, the rest of that space.
+ *
+ * @return 0 when it is not a pattern a linetype states exactly (a length that is not positive, a cycle with no length).
+ */
+static int dash_pattern(const GSHSCENE_Stroke_Style * st, double scale, double * out, size_t * count) {
+  size_t n = st->dash_count;
+  double period = 0.0;
+  for (size_t i = 0; i < n; i++) {
+    if (!(st->dashes[i] > 0.0)) {
+      return 0;
+    }
+    period += st->dashes[i];
+  }
+  if (!(period > 0.0) || (n & 1u)) {
+    return 0;
+  }
+  /* The offset into the cycle, in [0, period). */
+  double offset = st->dash_offset - period * gmath_floor(st->dash_offset / period);
+  if (!(offset >= 0.0) || offset >= period) {
+    offset = 0.0;
+  }
+  size_t k = 0;
+  double at = 0.0;
+  while (k < n && at + st->dashes[k] <= offset) {
+    at += st->dashes[k];
+    k++;
+  }
+  size_t m = 0;
+  double into = offset - at; /* how far into element k the cycle starts */
+  if (k < n && into > 0.0) {
+    out[m++] = ((k & 1u) ? -1.0 : 1.0) * (st->dashes[k] - into) * scale;
+    for (size_t j = 1; j < n; j++) {
+      size_t e = (k + j) % n;
+      out[m++] = ((e & 1u) ? -1.0 : 1.0) * st->dashes[e] * scale;
+    }
+    out[m++] = ((k & 1u) ? -1.0 : 1.0) * into * scale;
+  } else {
+    for (size_t j = 0; j < n; j++) {
+      size_t e = (k + j) % n;
+      out[m++] = ((e & 1u) ? -1.0 : 1.0) * st->dashes[e] * scale;
+    }
+  }
+  *count = m;
+  return 1;
+}
+
 GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * item, const GSHGEOM_Map * composed,
     const Gshdxf_Color * color, Gshdxf_Native * native) {
   const GSHSCENE_Allocator * a = &run->sink->alloc;
@@ -321,7 +370,8 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
     return GSHSCENE_ERR_INTERNAL;
   }
   if (st.join != GSHSCENE_STROKE_JOIN_MITER || st.cap != GSHSCENE_STROKE_CAP_BUTT ||
-      st.width_space != GSHSCENE_STROKE_WIDTH_LOCAL || st.dash_count != 0 || st.alignment != GSHSCENE_STROKE_ALIGN_CENTER) {
+      st.width_space != GSHSCENE_STROKE_WIDTH_LOCAL || st.alignment != GSHSCENE_STROKE_ALIGN_CENTER ||
+      (st.dash_count != 0 && st.dash_scope != GSHSCENE_STROKE_DASH_PER_SUBPATH)) {
     return GSHSCENE_OK;
   }
   const GSHGEOM_Path * path = gshscene_resource_path(item->resource);
@@ -338,9 +388,32 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
   if (!(scale > 0.0)) {
     return GSHSCENE_OK;
   }
+  /* A dash pattern becomes a linetype: lengths in DXF units, the offset a rotation of the cycle.  Pen-down lengths and
+   * spaces must all be positive: a zero length is a dot, which a butt-capped wide stroke does not draw and a polyline's
+   * linetype does. */
+  const char * linetype = NULL;
+  GSHSCENE_Result r;
+  size_t pattern_mark = run->pattern_count;
+  if (st.dash_count != 0) {
+    double * elements = a->malloc_fn(a->ctx, (st.dash_count + 1) * sizeof *elements);
+    if (!elements) {
+      return GSHSCENE_ERR_OOM;
+    }
+    size_t n = 0;
+    if (!dash_pattern(&st, scale, elements, &n)) {
+      a->free_fn(a->ctx, elements);
+      return GSHSCENE_OK;
+    }
+    r = gshdxf_run_pattern(run, elements, n, &linetype);
+    a->free_fn(a->ctx, elements);
+    if (r != GSHSCENE_OK) {
+      return r;
+    }
+  }
   Gshdxf_Geom g;
-  GSHSCENE_Result r = gshdxf_geom_build(&g, a, path, composed);
+  r = gshdxf_geom_build(&g, a, path, composed);
   if (r != GSHSCENE_OK) {
+    gshdxf_run_pattern_truncate(run, pattern_mark);
     return r == GSHSCENE_ERR_LIMIT ? GSHSCENE_OK : r;
   }
   /* Decide every subpath before anything is written: the stroke is native as a whole or not at all. */
@@ -380,7 +453,7 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
       }
     }
     double constant = per_vertex ? 0.0 : (nstops > 0 ? piece.v[0].start_width : st.width * scale);
-    gshdxf_ent_lwpolyline(run, item->layer, color, piece.v, piece.count, g.subs[si].closed, per_vertex, constant);
+    gshdxf_ent_lwpolyline(run, item->layer, color, piece.v, piece.count, g.subs[si].closed, per_vertex, constant, linetype);
     /* The extents include the widths and the miters a polyline's corners reach. */
     double reach = wmax / 2.0 * GSHDXF_NATIVE_MITER_RATIO_MAX;
     for (size_t i = 0; i < piece.count; i++) {
@@ -395,6 +468,7 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
     int failed = run->body.failed;
     gshdxf_buf_truncate(&run->body, mark); /* nothing of an item that is not written whole stays */
     run->next_handle = handle_mark;
+    gshdxf_run_pattern_truncate(run, pattern_mark);
     if (r != GSHSCENE_OK) {
       return r;
     }
@@ -403,7 +477,9 @@ GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * ite
     }
     return failed ? GSHSCENE_ERR_LIMIT : GSHSCENE_OK;
   }
-  (void)written;
+  if (written == 0) {
+    gshdxf_run_pattern_truncate(run, pattern_mark); /* a stroke of points writes nothing, and no linetype */
+  }
   *native = GSHDXF_NATIVE_DRAWN;
   return GSHSCENE_OK;
 }

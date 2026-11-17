@@ -491,8 +491,8 @@
  {
   "id": "str-closed-flag",
   "file": "dxf/stroke.c",
-  "find": "    gshdxf_ent_lwpolyline(run, item->layer, color, piece.v, piece.count, g.subs[si].closed, per_vertex, constant);",
-  "replace": "    gshdxf_ent_lwpolyline(run, item->layer, color, piece.v, piece.count, 0, per_vertex, constant);",
+  "find": "g.subs[si].closed, per_vertex, constant, linetype);",
+  "replace": "0, per_vertex, constant, linetype);",
   "tests": [
    "testStroke"
   ]
@@ -687,15 +687,6 @@
   ]
  },
  {
-  "id": "snk-claims-dash",
-  "file": "dxf/sink.c",
-  "find": "      GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE;",
-  "replace": "      GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;",
-  "tests": [
-   "testStroke"
-  ]
- },
- {
   "id": "snk-claims-round-cap",
   "file": "dxf/sink.c",
   "find": "  out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |",
@@ -707,8 +698,8 @@
  {
   "id": "snk-no-profile-claim",
   "file": "dxf/sink.c",
-  "find": "GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE;",
-  "replace": "GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL;",
+  "find": "GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;",
+  "replace": "GSHSCENE_STROKE_NATIVE_DASH;",
   "tests": [
    "testStroke"
   ]
@@ -1094,5 +1085,189 @@
   "tests": [
    "testFill"
   ]
+ },
+ {
+  "id": "dsh-offset-ignored",
+  "file": "dxf/stroke.c",
+  "find": "  double offset = st->dash_offset - period * gmath_floor(st->dash_offset / period);",
+  "replace": "  double offset = 0.0;",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-floor-truncates",
+  "file": "dxf/stroke.c",
+  "find": "gmath_floor(st->dash_offset / period)",
+  "replace": "(double)(long long)(st->dash_offset / period)",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-boundary",
+  "file": "dxf/stroke.c",
+  "find": "  while (k < n && at + st->dashes[k] <= offset) {",
+  "replace": "  while (k < n && at + st->dashes[k] < offset) {",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-first-sign",
+  "file": "dxf/stroke.c",
+  "find": "    out[m++] = ((k & 1u) ? -1.0 : 1.0) * (st->dashes[k] - into) * scale;",
+  "replace": "    out[m++] = ((k & 1u) ? 1.0 : -1.0) * (st->dashes[k] - into) * scale;",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-remainder-scale",
+  "file": "dxf/stroke.c",
+  "find": "(st->dashes[k] - into) * scale;",
+  "replace": "(st->dashes[k] - into);",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-tail-piece-sign",
+  "file": "dxf/stroke.c",
+  "find": "    out[m++] = ((k & 1u) ? -1.0 : 1.0) * into * scale;",
+  "replace": "    out[m++] = ((k & 1u) ? 1.0 : -1.0) * into * scale;",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-element-scale",
+  "file": "dxf/stroke.c",
+  "find": "      out[m++] = ((e & 1u) ? -1.0 : 1.0) * st->dashes[e] * scale;\n    }\n    out[m++]",
+  "replace": "      out[m++] = ((e & 1u) ? -1.0 : 1.0) * st->dashes[e];\n    }\n    out[m++]",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-zero-allowed",
+  "file": "dxf/stroke.c",
+  "find": "    if (!(st->dashes[i] > 0.0)) {",
+  "replace": "    if (st->dashes[i] < 0.0) {",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-scope-native",
+  "file": "dxf/stroke.c",
+  "find": "      (st.dash_count != 0 && st.dash_scope != GSHSCENE_STROKE_DASH_PER_SUBPATH)) {",
+  "replace": "      0) {",
+  "tests": [
+   "testDash"
+  ],
+  "equivalent": "dashes that continue across subpaths are refused by the plan (the caps do not claim DASH_PATH_SCOPE) before the sink sees the stroke; the sink's own test is defense in depth"
+ },
+ {
+  "id": "dsh-trunc-refused",
+  "file": "dxf/stroke.c",
+  "find": "    run->next_handle = handle_mark;\n    gshdxf_run_pattern_truncate(run, pattern_mark);",
+  "replace": "    run->next_handle = handle_mark;",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "dsh-trunc-empty",
+  "file": "dxf/stroke.c",
+  "find": "  if (written == 0) {\n    gshdxf_run_pattern_truncate(run, pattern_mark); /* a stroke of points writes nothing, and no linetype */\n  }",
+  "replace": "",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "ent-plinegen",
+  "file": "dxf/entity.c",
+  "find": "(closed ? 1 : 0) | (linetype ? 128 : 0)",
+  "replace": "(closed ? 1 : 0)",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "ent-linetype-tag",
+  "file": "dxf/entity.c",
+  "find": "  if (linetype) {\n    gshdxf_tag_str(b, 6, linetype);\n  }",
+  "replace": "",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "ent-pattern-name",
+  "file": "dxf/entity.c",
+  "find": "\"D%016llX\"",
+  "replace": "\"E%016llX\"",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "ent-pattern-dedupe",
+  "file": "dxf/entity.c",
+  "find": "  for (size_t i = 0; i < run->pattern_count; i++) {\n    if (run->patterns[i].key == key",
+  "replace": "  for (size_t i = 0; i < 0; i++) {\n    if (run->patterns[i].key == key",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "doc-handleseed",
+  "file": "dxf/doc.c",
+  "find": "doc->next_handle + doc->layer_count + doc->pattern_count);",
+  "replace": "doc->next_handle);",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "doc-ltype-total",
+  "file": "dxf/doc.c",
+  "find": "      total += p->elements[k] < 0.0 ? -p->elements[k] : p->elements[k];",
+  "replace": "      total += p->elements[k];",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "doc-ltype-count",
+  "file": "dxf/doc.c",
+  "find": "3 + (long long)doc->pattern_count);",
+  "replace": "3);",
+  "tests": [
+   "testDash",
+   "testDocument"
+  ],
+  "equivalent": "the TABLE's group 70 is an advisory count that the reader checks against what follows; no reader in use rejects a short count"
+ },
+ {
+  "id": "doc-ltype-handle",
+  "file": "dxf/doc.c",
+  "find": "doc->next_handle + doc->layer_count + i, GSHDXF_H_LTYPE_TABLE);",
+  "replace": "doc->next_handle + i, GSHDXF_H_LTYPE_TABLE);",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "doc-ltype-72",
+  "file": "dxf/doc.c",
+  "find": "    gshdxf_tag_int(b, 72, 65);\n    gshdxf_tag_int(b, 73, (long long)p->count);",
+  "replace": "    gshdxf_tag_int(b, 72, 64);\n    gshdxf_tag_int(b, 73, (long long)p->count);",
+  "tests": [
+   "testDash"
+  ],
+  "equivalent": "group 72 is the alignment code, always 65 ('A') in a DXF linetype; a test that reads it back would only restate the constant"
  }
 ]

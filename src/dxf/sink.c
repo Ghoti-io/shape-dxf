@@ -56,7 +56,7 @@ static GSHSCENE_Result op_caps(void * impl, const GSHSCENE_Target * target, GSHS
   /* What a polyline states exactly (design.md, strokes): a miter join, a butt cap, a local width under a similarity, a
    * width that varies along the line.  Everything else a stroke can ask for is not native. */
   out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |
-      GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE;
+      GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;
   out->composites = UINT32_C(1) << GSHSCENE_COMPOSITE_SRC_OVER;
   out->flags = GSHSCENE_CAP_CAN_BLOCK;
   out->cancel_unit = GSHSCENE_CANCEL_BETWEEN_UNITS;
@@ -302,6 +302,10 @@ static int cmp_layer(const void * a, const void * b) {
 static void run_free(Gshdxf_Run * run) {
   const GSHSCENE_Allocator * a = &run->sink->alloc;
   gshdxf_buf_free(&run->body);
+  for (size_t i = 0; i < run->pattern_count; i++) {
+    a->free_fn(a->ctx, run->patterns[i].elements);
+  }
+  a->free_fn(a->ctx, run->patterns);
   a->free_fn(a->ctx, run->layers);
   a->free_fn(a->ctx, run->maps);
   a->free_fn(a->ctx, run->walk_memory);
@@ -319,6 +323,8 @@ static void finish(Gshdxf_Run * run, GSHSCENE_Result result) {
   }
   doc.layers = run->layers;
   doc.layer_count = run->layer_count;
+  doc.patterns = run->patterns;
+  doc.pattern_count = run->pattern_count;
   doc.extents_empty = run->extents_empty;
   doc.min[0] = run->min[0];
   doc.min[1] = run->min[1];

@@ -28,6 +28,7 @@
 
 #include "internal.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,6 +59,49 @@ GSHSCENE_Result gshdxf_run_layer(Gshdxf_Run * run, int32_t layer) {
   return GSHSCENE_OK;
 }
 
+GSHSCENE_Result gshdxf_run_pattern(Gshdxf_Run * run, const double * elements, size_t count, const char ** name) {
+  uint64_t key = 0xcbf29ce484222325ull;
+  for (size_t i = 0; i < count; i++) {
+    key = gshdxf_fnv(key, &elements[i], sizeof elements[i]);
+  }
+  for (size_t i = 0; i < run->pattern_count; i++) {
+    if (run->patterns[i].key == key && run->patterns[i].count == count &&
+        memcmp(run->patterns[i].elements, elements, count * sizeof *elements) == 0) {
+      *name = run->patterns[i].name;
+      return GSHSCENE_OK;
+    }
+  }
+  const GSHSCENE_Allocator * a = &run->sink->alloc;
+  if (run->pattern_count == run->pattern_capacity) {
+    size_t cap = run->pattern_capacity ? run->pattern_capacity * 2 : 4;
+    Gshdxf_Pattern * grown = a->realloc_fn(a->ctx, run->patterns, cap * sizeof *grown);
+    if (!grown) {
+      return GSHSCENE_ERR_OOM;
+    }
+    run->patterns = grown;
+    run->pattern_capacity = cap;
+  }
+  double * copy = a->malloc_fn(a->ctx, count * sizeof *copy);
+  if (!copy) {
+    return GSHSCENE_ERR_OOM;
+  }
+  memcpy(copy, elements, count * sizeof *copy);
+  Gshdxf_Pattern * p = &run->patterns[run->pattern_count++];
+  p->key = key;
+  p->elements = copy;
+  p->count = count;
+  snprintf(p->name, sizeof p->name, "D%016llX", (unsigned long long)key);
+  *name = p->name;
+  return GSHSCENE_OK;
+}
+
+void gshdxf_run_pattern_truncate(Gshdxf_Run * run, size_t mark) {
+  const GSHSCENE_Allocator * a = &run->sink->alloc;
+  while (run->pattern_count > mark) {
+    a->free_fn(a->ctx, run->patterns[--run->pattern_count].elements);
+  }
+}
+
 void gshdxf_run_extend(Gshdxf_Run * run, double x, double y) {
   if (run->extents_empty) {
     run->min[0] = run->max[0] = x;
@@ -80,7 +124,7 @@ void gshdxf_run_extend(Gshdxf_Run * run, double x, double y) {
 }
 
 /** The tags every entity starts with, up to and including its color and transparency. */
-void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color) {
+void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color, const char * linetype) {
   Gshdxf_Buf * b = &run->body;
   char name[16];
   gshdxf_tag_begin(b, type);
@@ -89,6 +133,9 @@ void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const
   gshdxf_tag_str(b, 100, "AcDbEntity");
   gshdxf_layer_name(name, layer);
   gshdxf_tag_str(b, 8, name);
+  if (linetype) {
+    gshdxf_tag_str(b, 6, linetype);
+  }
   if (color->aci) {
     gshdxf_tag_int(b, 62, color->aci);
   } else {
@@ -100,12 +147,12 @@ void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const
 }
 
 void gshdxf_ent_lwpolyline(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, const Gshdxf_Vertex * v,
-    size_t count, int closed, int per_vertex_widths, double const_width) {
+    size_t count, int closed, int per_vertex_widths, double const_width, const char * linetype) {
   Gshdxf_Buf * b = &run->body;
-  gshdxf_ent_common(run, "LWPOLYLINE", layer, color);
+  gshdxf_ent_common(run, "LWPOLYLINE", layer, color, linetype);
   gshdxf_tag_str(b, 100, "AcDbPolyline");
   gshdxf_tag_int(b, 90, (long long)count);
-  gshdxf_tag_int(b, 70, closed ? 1 : 0);
+  gshdxf_tag_int(b, 70, (closed ? 1 : 0) | (linetype ? 128 : 0));
   if (!per_vertex_widths && const_width != 0.0) {
     gshdxf_tag_real(b, 43, const_width);
   }

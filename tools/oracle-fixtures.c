@@ -135,6 +135,27 @@ static const GSHSCENE_Resource * path_resource(Fixture * f, GSHGEOM_Path * p) {
   return r ? keep(f, r) : NULL;
 }
 
+typedef struct DashList {
+  double iv[64][2];
+  size_t n;
+} DashList;
+
+static GSHGEOM_Result dash_collect(void * ctx, double start, double end) {
+  DashList * d = ctx;
+  if (d->n >= 64) {
+    return GSHGEOM_ERR_LIMIT;
+  }
+  d->iv[d->n][0] = start;
+  d->iv[d->n][1] = end;
+  d->n++;
+  return GSHGEOM_OK;
+}
+
+static const double * dash_expect_dashes = NULL;
+static size_t dash_expect_count = 0;
+static double dash_expect_offset = 0.0;
+static double dash_expect_length = 0.0;
+
 static int stroke(Fixture * f, const GSHSCENE_Resource * line, const GSHSCENE_Resource * st) {
   GSHSCENE_Paint paint;
   memset(&paint, 0, sizeof paint);
@@ -295,6 +316,21 @@ static int emit_kind(const char * dir, const char * name, Fixture * f, const GSH
     }
     fputs("], ", out);
   }
+  if (dash_expect_dashes) {
+    /* The dashes the scene means, by shape-geometry's own definition of a dash pattern (SG21): where the stroke is drawn, as
+     * distances along the subpath in model units. */
+    DashList d;
+    d.n = 0;
+    if (gshgeom_stroke_dash_each(dash_expect_dashes, dash_expect_count, dash_expect_offset, dash_expect_length, GSHGEOM_STROKE_DASH_STEPS_DEFAULT, dash_collect,
+            &d) != GSHGEOM_OK) {
+      ok = 0;
+    }
+    fprintf(out, "\"dash_length\": %.17g, \"dash_intervals\": [", dash_expect_length);
+    for (size_t i = 0; i < d.n; i++) {
+      fprintf(out, "%s[%.17g, %.17g]", i ? ", " : "", d.iv[i][0], d.iv[i][1]);
+    }
+    fputs("], ", out);
+  }
   fputs("\"probes\": ", out);
   if (line && fill) {
     ok = write_fill_probes(out, gshscene_resource_path(line), rule, x0, y0, x1, y1) && ok;
@@ -319,12 +355,12 @@ int main(int argc, char ** argv) {
   /* An empty scene in millimetres and in inches. */
   ok = fixture_begin(&f) && emit(dir, "empty", &f, NULL, NULL, GSHSCENE_UNIT_MILLIMETER, 4, 0, 0, 0, 0, NULL, 0);
   fixture_end(&f);
-  ok = ok && fixture_begin(&f) && emit(dir, "empty-inch", &f, NULL, NULL, GSHSCENE_UNIT_INCH, 1, 0, 0, 0, 0, NULL, 0);
+  ok = fixture_begin(&f) && ok && emit(dir, "empty-inch", &f, NULL, NULL, GSHSCENE_UNIT_INCH, 1, 0, 0, 0, 0, NULL, 0);
   fixture_end(&f);
   /* A horizontal line of width 2. */
   {
     const double xy[] = {0, 0, 10, 0};
-    ok = ok && fixture_begin(&f);
+    ok = fixture_begin(&f) && ok;
     const GSHSCENE_Resource * line = polyline(&f, xy, 2, 0);
     const GSHSCENE_Resource * st = style(&f, 2.0, NULL);
     ok = ok && stroke(&f, line, st) && emit(dir, "line", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -4, 13, 4, xy, 2);
@@ -333,7 +369,7 @@ int main(int argc, char ** argv) {
   /* An L with a right-angle miter. */
   {
     const double xy[] = {0, 0, 10, 0, 10, 10};
-    ok = ok && fixture_begin(&f);
+    ok = fixture_begin(&f) && ok;
     const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
     const GSHSCENE_Resource * st = style(&f, 1.5, NULL);
     ok = ok && stroke(&f, line, st) && emit(dir, "elbow", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -13, 13, 3, xy, 3);
@@ -342,7 +378,7 @@ int main(int argc, char ** argv) {
   /* A closed rectangle: the join at its first vertex. */
   {
     const double xy[] = {0, 0, 12, 0, 12, 6, 0, 6};
-    ok = ok && fixture_begin(&f);
+    ok = fixture_begin(&f) && ok;
     const GSHSCENE_Resource * line = polyline(&f, xy, 4, 1);
     const GSHSCENE_Resource * st = style(&f, 1.0, NULL);
     ok = ok && stroke(&f, line, st) && emit(dir, "rectangle", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -9, 15, 3, xy, 4);
@@ -352,7 +388,7 @@ int main(int argc, char ** argv) {
   {
     const double xy[] = {0, 0, 10, 0, 17, 7};
     const GSHGEOM_Width_Stop stops[] = {{0.0, 1.0}, {10.0, 0.4}, {17.0, 1.6}};
-    ok = ok && fixture_begin(&f);
+    ok = fixture_begin(&f) && ok;
     const GSHSCENE_Resource * prof = profile(&f, stops, 3);
     const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
     const GSHSCENE_Resource * st = style(&f, 2.0, prof);
@@ -363,7 +399,7 @@ int main(int argc, char ** argv) {
   {
     const double xy[] = {0, 0, 8, 0, 8, 8};
     const GSHGEOM_Width_Stop stops[] = {{0.0, 0.5}, {4.0, 2.0}, {12.0, 2.0}, {16.0, 0.5}};
-    ok = ok && fixture_begin(&f);
+    ok = fixture_begin(&f) && ok;
     const GSHSCENE_Resource * prof = profile(&f, stops, 4);
     const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
     const GSHSCENE_Resource * st = style(&f, 1.0, prof);
@@ -372,7 +408,7 @@ int main(int argc, char ** argv) {
   }
   /* A line, a tangent circular arc and a line: bulges. */
   {
-    ok = ok && fixture_begin(&f);
+    ok = fixture_begin(&f) && ok;
     GSHGEOM_Path * p = NULL;
     const GSHSCENE_Resource * line = NULL;
     ok = ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
@@ -393,10 +429,39 @@ int main(int argc, char ** argv) {
     ok = ok && stroke(&f, line, st) && emit(dir, "bulge", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -10, 13, 3, corners, 4);
     fixture_end(&f);
   }
+  /* A dashed polyline with an offset: the linetype must draw where the geometry's dashes are. */
+  {
+    static const double xy[] = {0, 0, 30, 0, 30, 12};
+    static const double dashes[4] = {4.0, 2.0, 1.0, 2.0};
+    GSHSCENE_Stroke_Style st;
+    const GSHSCENE_Resource * style_resource = NULL;
+    ok = fixture_begin(&f) && ok;
+    const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
+    gshscene_stroke_style_init(&st);
+    st.width = 1.0;
+    st.dash_count = 4;
+    st.dashes = dashes;
+    st.dash_offset = 3.0;
+    ok = ok && gshscene_store_intern_stroke_style(f.store, &st, &style_resource) == GSHSCENE_OK;
+    if (ok) {
+      keep(&f, style_resource);
+      dash_expect_dashes = dashes;
+      dash_expect_count = 4;
+      dash_expect_offset = 3.0;
+      dash_expect_length = 42.0;
+      /* The probes are of the undashed stroke of the same width (the reader has no linetypes to draw); the dash intervals are
+       * checked against the linetype separately. */
+      const GSHSCENE_Resource * plain = style(&f, 1.0, NULL);
+      ok = stroke(&f, line, style_resource) &&
+          emit(dir, "dashed", &f, line, plain, GSHSCENE_UNIT_MILLIMETER, 4, -3, -15, 33, 3, xy, 3);
+      dash_expect_dashes = NULL;
+    }
+    fixture_end(&f);
+  }
   /* Fills: nested squares of opposite winding, a rounded rectangle, a circle, a turned ellipse, a cubic blob, two shapes. */
   {
     GSHGEOM_Path * p = NULL;
-    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
     if (ok) {
       gshgeom_path_move_to(p, pt(0, 0));
       gshgeom_path_line_to(p, pt(10, 0));
@@ -416,7 +481,7 @@ int main(int argc, char ** argv) {
   }
   {
     GSHGEOM_Path * p = NULL;
-    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
     if (ok) {
       gshgeom_path_move_to(p, pt(2, 0));
       gshgeom_path_line_to(p, pt(8, 0));
@@ -436,7 +501,7 @@ int main(int argc, char ** argv) {
   }
   {
     GSHGEOM_Path * p = NULL;
-    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
     if (ok) {
       gshgeom_path_arc_center_to(p, pt(5, 5), 4.0, 4.0, 0.0, GSHGEOM_ANGLE_DEGREES, 0.0, 360.0, NULL);
       gshgeom_path_close(p);
@@ -448,7 +513,7 @@ int main(int argc, char ** argv) {
   }
   {
     GSHGEOM_Path * p = NULL;
-    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
     if (ok) {
       gshgeom_path_arc_center_to(p, pt(6, 6), 5.0, 1.5, 30.0, GSHGEOM_ANGLE_DEGREES, 0.0, 360.0, NULL);
       gshgeom_path_close(p);
@@ -460,7 +525,7 @@ int main(int argc, char ** argv) {
   }
   {
     GSHGEOM_Path * p = NULL;
-    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
     if (ok) {
       const double w[3] = {1.0, 0.7071067811865476, 1.0};
       gshgeom_path_move_to(p, pt(0, 0));
@@ -475,7 +540,7 @@ int main(int argc, char ** argv) {
   }
   {
     GSHGEOM_Path * p = NULL;
-    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
     if (ok) {
       gshgeom_path_move_to(p, pt(0, 0));
       gshgeom_path_line_to(p, pt(4, 0));
@@ -497,7 +562,7 @@ int main(int argc, char ** argv) {
   for (int variant = 0; variant < 4; variant++) {
     static const char * names[4] = {"fill-halfdisc-cw", "fill-halfdisc-ccw", "fill-sector-cw", "fill-sector-ccw"};
     GSHGEOM_Path * p = NULL;
-    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
     if (ok) {
       if (variant < 2) {
         double sign = variant == 0 ? 1.0 : -1.0;

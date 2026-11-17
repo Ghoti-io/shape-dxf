@@ -367,11 +367,12 @@ TEST(Stroke, EveryFeatureOtherThanTheNativeOnesIsRefusedWithoutExpansion) {
       {"square cap", [](GSHSCENE_Stroke_Style & s) { s.cap = GSHSCENE_STROKE_CAP_SQUARE; }},
       {"inside alignment", [](GSHSCENE_Stroke_Style & s) { s.alignment = GSHSCENE_STROKE_ALIGN_INSIDE; }},
       {"device width", [](GSHSCENE_Stroke_Style & s) { s.width_space = GSHSCENE_STROKE_WIDTH_DEVICE; }},
-      {"dashes",
+      {"dashes across subpaths",
           [](GSHSCENE_Stroke_Style & s) {
             static const double d[2] = {1.0, 1.0};
             s.dash_count = 2;
             s.dashes = d;
+            s.dash_scope = GSHSCENE_STROKE_DASH_PATH;
           }},
   };
   for (const auto & c : cases) {
@@ -819,7 +820,7 @@ TEST(Stroke, TheCapsClaimExactlyWhatAPolylineStates) {
   GSHSCENE_Sink_Caps caps;
   ASSERT_EQ(gshscene_sink_caps(sink, &stream, &caps), GSHSCENE_OK);
   EXPECT_EQ(caps.stroke_native, GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |
-                GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE);
+                GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH);
   EXPECT_FALSE(caps.flags & GSHSCENE_CAP_STROKE_EXPAND) << "no expansion yet: a stroke the polyline cannot state is refused";
   EXPECT_EQ(caps.item_kinds, (1u << GSHSCENE_ITEM_GROUP_PUSH) | (1u << GSHSCENE_ITEM_GROUP_POP) | (1u << GSHSCENE_ITEM_INSTANCE) |
                 (1u << GSHSCENE_ITEM_STROKE) | (1u << GSHSCENE_ITEM_FILL));

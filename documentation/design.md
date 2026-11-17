@@ -1,7 +1,7 @@
 # Design
 
-**Status:** the document frame, the sink's caps and refusals, strokes written as `LWPOLYLINE`s (constant widths and
-width profiles) and fills written as `HATCH` entities are implemented. Hatch paints, dashes, the exact expansion of strokes
+**Status:** the document frame, the sink's caps and refusals, strokes written as `LWPOLYLINE`s (constant widths, width
+profiles and dashes) and fills written as `HATCH` entities are implemented. Hatch paints, the exact expansion of strokes
 a polyline cannot state, and complex linetypes follow, each described below as it lands.
 
 A writer sink of `shape-scene`'s sink contract: it receives a closed list's geometry in model space with its curves
@@ -71,6 +71,22 @@ otherwise it is not written (next section):
 
 The sink composes the target's map with the y flip once per render, so a coordinate, a width and a profile position are
 all the one composed map's: `flip . target . instances . item`.
+
+**Dashes.** The caps claim `DASH`, and a dashed stroke is written as the same polylines with a **linetype**: a record in
+the LTYPE table named `D` and the 16 hex digits of a hash of its elements, each element a length in DXF units (the style's
+lengths times the composed map's scale), positive a dash and negative a space. The style's `dash_offset` is a rotation of
+the cycle (the pattern at distance `s` along a subpath is the cycle at `offset + s`, the offset reduced by the floored
+remainder, which may be negative): the first element is what remains of the element the offset falls in, and what was cut
+from it ends the list, so a stroke of dashes `[4, 2]` at offset 5 has the elements `[-1, 4, -1]`. The polyline sets
+PLINEGEN, so the pattern runs on through the vertices and around a closed polyline's join, which is SVG's dashing of one
+subpath; each subpath is its own entity and starts its pattern again. Equal patterns share one record and a stroke that is
+not written leaves none behind. Only patterns every length of which is positive are linetypes: a zero length is a dot,
+which a linetype draws and a butt-capped wide stroke does not, and a pattern that continues across subpaths is not a
+feature the caps claim (`DASH_PATH_SCOPE`). The linetype is read by ezdxf, and its dashes are compared with the intervals
+of shape-geometry's own dash definition for the same style (`gshgeom_stroke_dash_each`): the oracle walks the cycle along
+the centerline and the two must agree to 1e-9. What no available reader draws, and the oracle therefore does not check, is
+how a wide polyline looks at a corner inside a dash or where a dash cuts a join: that rests on the format's rule for a
+linetype on a polyline, as the corner claim does.
 
 **What a polyline does not state is not written.** The planning pass refuses every stroke whose required features are
 not all native (round and bevel joins, round and square caps, dashes, device width, inside and outside alignment,

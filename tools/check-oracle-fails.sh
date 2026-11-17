@@ -27,7 +27,7 @@ if ! "$py" -c 'import ezdxf' >/dev/null 2>&1; then
 fi
 work="$dir/controls"
 rm -rf "$work"
-mkdir -p "$work/ok" "$work/version" "$work/handle" "$work/truncated" "$work/width" "$work/miter"
+mkdir -p "$work/ok" "$work/version" "$work/handle" "$work/truncated" "$work/width" "$work/miter" "$work/dash" "$work/plinegen"
 src="$dir/empty.dxf"
 expect="$dir/empty.expect.json"
 for d in ok version handle truncated; do cp "$expect" "$work/$d/empty.expect.json"; done
@@ -36,13 +36,18 @@ awk '/^ 43$/ {print; getline; print "3.5"; next} {print}' "$dir/line.dxf" > "$wo
 cp "$dir/line.expect.json" "$work/width/line.expect.json"
 awk '/AcDbPolyline/ {in_pl=1} in_pl && /^ 10$/ {c++; if (c==2) {print; getline; print "9.0"; next}} {print}' "$dir/elbow.dxf" > "$work/miter/elbow.dxf"
 cp "$dir/elbow.expect.json" "$work/miter/elbow.expect.json"
+# A dashed polyline whose first dash is the wrong length, and one that lost PLINEGEN (flag 128).
+awk '/^ 49$/ && !done {print; getline; print "2.5"; done=1; next} {print}' "$dir/dashed.dxf" > "$work/dash/dashed.dxf"
+cp "$dir/dashed.expect.json" "$work/dash/dashed.expect.json"
+awk '/AcDbPolyline/ {in_pl=1} in_pl && /^ 70$/ && !done {print; getline; print "0"; done=1; next} {print}' "$dir/dashed.dxf" > "$work/plinegen/dashed.dxf"
+cp "$dir/dashed.expect.json" "$work/plinegen/dashed.expect.json"
 cp "$src" "$work/ok/empty.dxf"
 sed 's/^AC1015$/AC1009/' "$src" > "$work/version/empty.dxf"
 # the model-space block record's handle, 17, becomes the paper-space's, 18, so two records share one
 awk 'BEGIN{n=0} /^17$/ && !done {print "18"; done=1; next} {print}' "$src" > "$work/handle/empty.dxf"
 head -n 120 "$src" > "$work/truncated/empty.dxf"
 "$py" "$(dirname "$0")/oracle-ezdxf.py" "$work/ok" >/dev/null || { echo "check-oracle-fails: the control was rejected" >&2; exit 1; }
-for d in version handle truncated width miter; do
+for d in version handle truncated width miter dash plinegen; do
   if "$py" "$(dirname "$0")/oracle-ezdxf.py" "$work/$d" >/dev/null 2>&1; then
     echo "check-oracle-fails: the oracle accepted the $d fixture" >&2
     exit 1
@@ -57,4 +62,4 @@ if command -v soffice >/dev/null 2>&1; then
 else
   echo "check-oracle-fails: SKIPPED the LibreOffice control (no soffice)"
 fi
-echo "check-oracle-fails: the oracle accepts the control and rejects a changed version, a duplicate handle, a truncated file, a line of another width and a moved corner"
+echo "check-oracle-fails: the oracle accepts the control and rejects a changed version, a duplicate handle, a truncated file, a line of another width, a moved corner, a wrong dash and a lost PLINEGEN"

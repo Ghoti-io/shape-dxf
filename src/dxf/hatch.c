@@ -53,7 +53,7 @@ static double normalize_deg(double d) {
 
 void gshdxf_ent_hatch_begin(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, size_t path_count) {
   Gshdxf_Buf * b = &run->body;
-  gshdxf_ent_common(run, "HATCH", layer, color);
+  gshdxf_ent_common(run, "HATCH", layer, color, NULL);
   gshdxf_tag_str(b, 100, "AcDbHatch");
   gshdxf_tag_real(b, 10, 0.0);
   gshdxf_tag_real(b, 20, 0.0);

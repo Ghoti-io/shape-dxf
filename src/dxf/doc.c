@@ -95,7 +95,8 @@ static void header(Gshdxf_Buf * b, const Gshdxf_Doc * doc) {
   gshdxf_tag_str(b, 9, "$CECOLOR");
   gshdxf_tag_int(b, 62, 256);
   gshdxf_tag_str(b, 9, "$HANDSEED");
-  gshdxf_tag_hex(b, 5, doc->next_handle);
+  /* Past every handle in the file: the entities', and the records of the layers and linetypes that follow them. */
+  gshdxf_tag_hex(b, 5, doc->next_handle + doc->layer_count + doc->pattern_count);
   gshdxf_tag_str(b, 9, "$MEASUREMENT");
   gshdxf_tag_int(b, 70, doc->unit == GSHSCENE_UNIT_INCH ? 0 : 1);
   gshdxf_tag_str(b, 9, "$INSUNITS");
@@ -156,10 +157,29 @@ static void tables(Gshdxf_Buf * b, const Gshdxf_Doc * doc) {
   gshdxf_tag_real(b, 41, 1.0);
   gshdxf_tag_begin(b, "ENDTAB");
 
-  table_begin(b, "LTYPE", GSHDXF_H_LTYPE_TABLE, 3);
+  table_begin(b, "LTYPE", GSHDXF_H_LTYPE_TABLE, 3 + (long long)doc->pattern_count);
   ltype_simple(b, GSHDXF_H_LTYPE_BYBLOCK, "ByBlock");
   ltype_simple(b, GSHDXF_H_LTYPE_BYLAYER, "ByLayer");
   ltype_simple(b, GSHDXF_H_LTYPE_CONTINUOUS, "Continuous");
+  /* The dash patterns the entities name: handles after the layers'. */
+  for (size_t i = 0; i < doc->pattern_count; i++) {
+    const Gshdxf_Pattern * p = &doc->patterns[i];
+    double total = 0.0;
+    for (size_t k = 0; k < p->count; k++) {
+      total += p->elements[k] < 0.0 ? -p->elements[k] : p->elements[k];
+    }
+    record_begin(b, "LTYPE", "AcDbLinetypeTableRecord", doc->next_handle + doc->layer_count + i, GSHDXF_H_LTYPE_TABLE);
+    gshdxf_tag_str(b, 2, p->name);
+    gshdxf_tag_int(b, 70, 0);
+    gshdxf_tag_str(b, 3, "");
+    gshdxf_tag_int(b, 72, 65);
+    gshdxf_tag_int(b, 73, (long long)p->count);
+    gshdxf_tag_real(b, 40, total);
+    for (size_t k = 0; k < p->count; k++) {
+      gshdxf_tag_real(b, 49, p->elements[k]);
+      gshdxf_tag_int(b, 74, 0);
+    }
+  }
   gshdxf_tag_begin(b, "ENDTAB");
 
   table_begin(b, "LAYER", GSHDXF_H_LAYER_TABLE, (long long)doc->layer_count + 1);

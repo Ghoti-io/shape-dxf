@@ -92,6 +92,38 @@ def check(path, expect):
         inside = sum(1 for _, _, w in probes if w)
         if inside == 0 or inside == len(probes):
             problems.append("the probes are all one answer: they measure nothing")
+    # A dash pattern: the linetype the polyline names, walked along the centerline, must be on where the scene's dashes are.
+    if "dash_intervals" in expect:
+        pl = [e for e in doc.modelspace() if e.dxftype() == "LWPOLYLINE"][0]
+        name = pl.dxf.linetype
+        if not pl.dxf.flags & 128:
+            problems.append("a dashed polyline without PLINEGEN: the pattern would restart at each vertex")
+        lt = doc.linetypes.get(name)
+        if lt is None:
+            problems.append("linetype %r is not in the table" % name)
+        else:
+            elements = [t.value for t in lt.pattern_tags.tags if t.code == 49]
+            # the model units to DXF units of this fixture are 1 (identity map)
+            length = expect["dash_length"]
+            on = []
+            pos = 0.0
+            while pos < length:
+                for e_ in elements:
+                    a, b = pos, pos + abs(e_)
+                    if e_ > 0 and a < length:
+                        on.append([a, min(b, length)])
+                    pos = b
+                    if pos >= length:
+                        break
+            merged = []
+            for a, b in on:
+                if merged and abs(merged[-1][1] - a) < 1e-9:
+                    merged[-1][1] = b
+                else:
+                    merged.append([a, b])
+            want = expect["dash_intervals"]
+            if len(merged) != len(want) or any(abs(x - y) > 1e-9 for m, w in zip(merged, want) for x, y in zip(m, w)):
+                problems.append("the linetype draws %s, the scene's dashes are %s" % (merged, want))
     kinds = sorted(e.dxftype() for e in doc.modelspace())
     want = sorted(x["type"] for x in expect.get("entities", []))
     if kinds != want:
