@@ -157,6 +157,10 @@ public:
       const GSHGEOM_Map * map = nullptr, int32_t layer = 0, double depth = 0.0) {
     EXPECT_EQ(gshscene_list_stroke(list, line, st, map, &paint, layer, depth), GSHSCENE_OK);
   }
+  void fill(const GSHSCENE_Resource * shape, GSHGEOM_Fill_Rule rule, const GSHSCENE_Paint & paint,
+      const GSHGEOM_Map * map = nullptr, int32_t layer = 0, double depth = 0.0) {
+    EXPECT_EQ(gshscene_list_fill(list, shape, map, rule, &paint, layer, depth), GSHSCENE_OK);
+  }
   void close() {
     EXPECT_EQ(gshscene_list_close(list), GSHSCENE_OK);
   }

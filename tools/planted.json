@@ -725,8 +725,8 @@
  {
   "id": "snk-limit-reason",
   "file": "dxf/sink.c",
-  "find": "  if (r == GSHSCENE_ERR_LIMIT) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);\n  }",
-  "replace": "",
+  "find": "  r = gshdxf_stroke_native(run, item, &composed, &color, &native);\n  if (r == GSHSCENE_ERR_LIMIT) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);\n  }",
+  "replace": "  r = gshdxf_stroke_native(run, item, &composed, &color, &native);",
   "tests": [
    "testStroke"
   ]
@@ -756,6 +756,343 @@
   "replace": "  gshdxf_tag_int(b, 62, 8);\n  gshdxf_tag_str(b, 6, \"Continuous\");",
   "tests": [
    "testGolden"
+  ]
+ },
+ {
+  "id": "rg-nonzero-orientation",
+  "file": "dxf/region.c",
+  "find": "      if (parent >= 0 && rule == GSHGEOM_FILL_NONZERO && (loops[i].area > 0.0) == (loops[(size_t)parent].area > 0.0)) {",
+  "replace": "      if (0) {",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-orientation-reversed",
+  "file": "dxf/region.c",
+  "find": "(loops[i].area > 0.0) == (loops[(size_t)parent].area > 0.0)) {",
+  "replace": "(loops[i].area > 0.0) != (loops[(size_t)parent].area > 0.0)) {",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-rule-ignored",
+  "file": "dxf/region.c",
+  "find": "      if (parent >= 0 && rule == GSHGEOM_FILL_NONZERO &&",
+  "replace": "      if (parent >= 0 &&",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-margin-zero",
+  "file": "dxf/region.c",
+  "find": "  double margin = 4.0 * tau;",
+  "replace": "  double margin = 0.0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-margin-small",
+  "file": "dxf/region.c",
+  "find": "  double margin = 4.0 * tau;",
+  "replace": "  double margin = 0.0000000001 * tau;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-crossing-test",
+  "file": "dxf/region.c",
+  "find": "  if (o1 * o2 < 0 && o3 * o4 < 0) {\n    return 0.0;\n  }",
+  "replace": "",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-too-large",
+  "file": "dxf/region.c",
+  "find": "    if (edges > MAX_EDGES) {",
+  "replace": "    if (edges > 100 * MAX_EDGES) {",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-skip-collinear",
+  "file": "dxf/region.c",
+  "find": "      if (flat_line) {\n        l->skip = 1;\n        l->area = 0.0;\n      }",
+  "replace": "",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-containment-vertex",
+  "file": "dxf/region.c",
+  "find": "      Pt q = flat.pts[loops[i].first];\n      int depth = 0;",
+  "replace": "      Pt q = flat.pts[loops[i].first];\n      q.x += 1e9;\n      int depth = 0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-parent-innermost",
+  "file": "dxf/region.c",
+  "find": "        if (dj > parent_depth) {",
+  "replace": "        if (dj >= parent_depth) {",
+  "tests": [
+   "testFill"
+  ],
+  "equivalent": "two containers of equal depth cannot both contain a loop of a region whose loops are apart, so the first and the last of equal depth are the same loop"
+ },
+ {
+  "id": "rg-neighbor-adjacent",
+  "file": "dxf/region.c",
+  "find": "            if (f == e || (f + 1) % ci == e || (e + 1) % ci == f) {\n              continue;\n            }",
+  "replace": "            if (f == e) {\n              continue;\n            }",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-tau",
+  "file": "dxf/region.c",
+  "find": "#define TAU_RATIO 0x1p-14",
+  "replace": "#define TAU_RATIO 0x1p-4",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-solid-flag",
+  "file": "dxf/hatch.c",
+  "find": "  gshdxf_tag_int(b, 70, 1);\n  gshdxf_tag_int(b, 71, 0);",
+  "replace": "  gshdxf_tag_int(b, 70, 0);\n  gshdxf_tag_int(b, 71, 0);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-style",
+  "file": "dxf/hatch.c",
+  "find": "  gshdxf_tag_int(b, 75, 0); /* normal style: odd parity from the outside in */",
+  "replace": "  gshdxf_tag_int(b, 75, 2);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-external",
+  "file": "dxf/hatch.c",
+  "find": "  gshdxf_tag_int(b, 92, (external ? 1 : 0) | 2);",
+  "replace": "  gshdxf_tag_int(b, 92, 2);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-edge-external",
+  "file": "dxf/hatch.c",
+  "find": "  gshdxf_tag_int(b, 92, external ? 1 : 0);\n  gshdxf_tag_int(b, 93, (long long)(sub->count + (closing ? 1 : 0)));",
+  "replace": "  gshdxf_tag_int(b, 92, 0);\n  gshdxf_tag_int(b, 93, (long long)(sub->count + (closing ? 1 : 0)));",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-closed",
+  "file": "dxf/hatch.c",
+  "find": "  gshdxf_tag_int(b, 73, 1);\n  gshdxf_tag_int(b, 93, (long long)count);",
+  "replace": "  gshdxf_tag_int(b, 73, 0);\n  gshdxf_tag_int(b, 93, (long long)count);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-bulge-flag",
+  "file": "dxf/hatch.c",
+  "find": "  gshdxf_tag_int(b, 72, any_bulge);",
+  "replace": "  gshdxf_tag_int(b, 72, 0);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-split-arc",
+  "file": "dxf/hatch.c",
+  "find": "      count += (sweep > PI || sweep < -PI) ? 2 : 1;",
+  "replace": "      count += 1;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-open-end",
+  "file": "dxf/hatch.c",
+  "find": "  int open_end = tail->b.x != sub->start.x || tail->b.y != sub->start.y;",
+  "replace": "  int open_end = 0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-arc-ccw",
+  "file": "dxf/hatch.c",
+  "find": "  int ccw = sweep >= 0.0;",
+  "replace": "  int ccw = sweep < 0.0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-arc-complement",
+  "file": "dxf/hatch.c",
+  "find": "  double written_start = normalize_deg(ccw ? start_ccw : 360.0 - end_ccw);",
+  "replace": "  double written_start = normalize_deg(ccw ? start_ccw : end_ccw);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-ellipse-ratio",
+  "file": "dxf/hatch.c",
+  "find": "  double ratio = ln / lm;",
+  "replace": "  double ratio = lm / ln;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-ellipse-axis",
+  "file": "dxf/hatch.c",
+  "find": "  double phi = 0.5 * gmath_atan2(2.0 * uv, uu - vv);",
+  "replace": "  double phi = 0.0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-spline-degree",
+  "file": "dxf/hatch.c",
+  "find": "  int degree = n - 1;",
+  "replace": "  int degree = n;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-spline-weights",
+  "file": "dxf/hatch.c",
+  "find": "    if (rational) {\n      gshdxf_tag_real(b, 42, c->w[i]);\n    }",
+  "replace": "",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-spline-knots",
+  "file": "dxf/hatch.c",
+  "find": "  for (int i = 0; i < n; i++) {\n    gshdxf_tag_real(b, 40, 1.0);\n  }",
+  "replace": "  for (int i = 0; i < n; i++) {\n    gshdxf_tag_real(b, 40, 0.5);\n  }",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "hat-closing-line",
+  "file": "dxf/hatch.c",
+  "find": "  int closing = last->b.x != sub->start.x || last->b.y != sub->start.y;",
+  "replace": "  int closing = 0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "snk-fill-plane",
+  "file": "dxf/sink.c",
+  "find": "  if (!path) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);\n  }",
+  "replace": "",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "snk-fill-skip-loops",
+  "file": "dxf/sink.c",
+  "find": "    loops += region.loops[i].skip ? 0 : 1;",
+  "replace": "    loops += 1;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "snk-fill-external",
+  "file": "dxf/sink.c",
+  "find": "region.loops[i].depth == 0);",
+  "replace": "1);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "snk-fill-too-large-reason",
+  "file": "dxf/sink.c",
+  "find": "        v == GSHDXF_REGION_TOO_LARGE ? GSHSCENE_REASON_RESOURCE_LIMIT : GSHSCENE_REASON_REGION);",
+  "replace": "        GSHSCENE_REASON_REGION);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "snk-fill-notice",
+  "file": "dxf/sink.c",
+  "find": "  if (gshscene_paint_notice(item, run->maps, count - 1, &run->job->target.map)) {\n    return GSHSCENE_OK; /* the plan wrote the notice: it draws nothing */\n  }\n  /* A plane",
+  "replace": "  /* A plane",
+  "tests": [
+   "testFill"
+  ],
+  "equivalent": "a solid fill never draws nothing by a notice (the notice is for a gradient, an image or a pattern, which the caps refuse first); the call is the shared predicate every sink asks"
+ },
+ {
+  "id": "snk-fill-limit",
+  "file": "dxf/sink.c",
+  "find": "        r = failed == GSHDXF_ERR_OOM ? GSHSCENE_ERR_OOM : GSHSCENE_ERR_LIMIT;",
+  "replace": "        r = GSHSCENE_ERR_OOM;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "snk-fill-claim",
+  "file": "dxf/sink.c",
+  "find": "      (UINT32_C(1) << GSHSCENE_ITEM_FILL);",
+  "replace": "      0;",
+  "tests": [
+   "testFill",
+   "testDocument",
+   "testStroke"
+  ]
+ },
+ {
+  "id": "rg-near-duplicate",
+  "file": "dxf/region.c",
+  "find": "      double eps = tau / 16.0;",
+  "replace": "      double eps = 0.0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "rg-near-duplicate-closure",
+  "file": "dxf/region.c",
+  "find": "      while (flat.count - l->first > 1 &&\n          gmath_hypot(flat.pts[flat.count - 1].x - flat.pts[l->first].x, flat.pts[flat.count - 1].y - flat.pts[l->first].y) <= eps) {\n        flat.count--;\n      }",
+  "replace": "",
+  "tests": [
+   "testFill"
   ]
  }
 ]

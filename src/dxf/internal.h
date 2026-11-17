@@ -193,6 +193,9 @@ GSHSCENE_Result gshdxf_color_resolve(const GSHSCENE_Paint * paint, const GSHSCEN
 
 /* --- entities --------------------------------------------------------------------------------- */
 
+/** The tags every entity starts with, through its color and transparency. */
+void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color);
+
 /** One vertex of a polyline. */
 typedef struct Gshdxf_Vertex {
   double x, y;

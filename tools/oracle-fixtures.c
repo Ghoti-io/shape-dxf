@@ -115,6 +115,26 @@ static const GSHSCENE_Resource * profile(Fixture * f, const GSHGEOM_Width_Stop *
   return gshscene_store_intern_width_profile(f->store, stops, n, &r) == GSHSCENE_OK ? keep(f, r) : NULL;
 }
 
+static int fill_item(Fixture * f, const GSHSCENE_Resource * shape, GSHGEOM_Fill_Rule rule) {
+  GSHSCENE_Paint paint;
+  memset(&paint, 0, sizeof paint);
+  paint.kind = GSHSCENE_PAINT_SOLID;
+  paint.rgba[0] = 0.2;
+  paint.rgba[1] = 0.4;
+  paint.rgba[2] = 0.6;
+  paint.rgba[3] = 1.0;
+  return shape && gshscene_list_fill(f->list, shape, NULL, rule, &paint, 0, 0.0) == GSHSCENE_OK;
+}
+
+static const GSHSCENE_Resource * path_resource(Fixture * f, GSHGEOM_Path * p) {
+  const GSHSCENE_Resource * r = NULL;
+  if (gshscene_store_intern_path(f->store, p, &r) != GSHSCENE_OK) {
+    r = NULL;
+  }
+  gshgeom_path_destroy(p);
+  return r ? keep(f, r) : NULL;
+}
+
 static int stroke(Fixture * f, const GSHSCENE_Resource * line, const GSHSCENE_Resource * st) {
   GSHSCENE_Paint paint;
   memset(&paint, 0, sizeof paint);
@@ -123,32 +143,22 @@ static int stroke(Fixture * f, const GSHSCENE_Resource * line, const GSHSCENE_Re
   return line && st && gshscene_list_stroke(f->list, line, st, NULL, &paint, 0, 0.0) == GSHSCENE_OK;
 }
 
+static GSHGEOM_Fill_Rule probe_rule = GSHGEOM_FILL_NONZERO;
+
 /** Where the exact expansion says the stroke covers (1), does not (0), or is on a boundary (2), at a point of DXF space. */
 static int covers(const GSHGEOM_Flat_Path * body, double x, double y) {
   GSHGEOM_Device_Point p;
   p.x = (int32_t)(x * SCALE * 64.0 + (x < 0 ? -0.5 : 0.5));
   p.y = (int32_t)(y * SCALE * 64.0 + (y < 0 ? -0.5 : 0.5));
   GSHGEOM_Hit hit;
-  if (gshgeom_flat_path_hit(body, p, GSHGEOM_FILL_NONZERO, &hit) != GSHGEOM_OK) {
+  if (gshgeom_flat_path_hit(body, p, probe_rule, &hit) != GSHGEOM_OK) {
     return 2;
   }
   return hit == GSHGEOM_HIT_INSIDE ? 1 : (hit == GSHGEOM_HIT_OUTSIDE ? 0 : 2);
 }
 
-/** Write the probes of the stroke of @p line with @p st into @p out as a JSON array, over the box of DXF space [x0,x1] x [y0,y1]. */
-static int write_probes(FILE * out, const GSHSCENE_Resource * line, const GSHSCENE_Resource * st, double x0, double y0,
-    double x1, double y1) {
-  GSHGEOM_Stroke gs;
-  GSHGEOM_Map flip;
-  GSHGEOM_Map scale;
-  GSHGEOM_Map m;
-  GSHGEOM_Stroke_Outline * outline = NULL;
-  if (gshscene_resource_stroke_geometry(st, &gs) != GSHSCENE_OK || gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK ||
-      gshgeom_map_scale(2, SCALE, SCALE, 1.0, &scale) != GSHGEOM_OK || gshgeom_map_compose(&scale, &flip, &m) != GSHGEOM_OK ||
-      gshgeom_stroke_expand(gshscene_resource_path(line), &gs, &m, NULL, NULL, &outline) != GSHGEOM_OK) {
-    return 0;
-  }
-  const GSHGEOM_Flat_Path * body = gshgeom_stroke_outline_body(outline);
+/** The probes of @p body over the box of DXF space [x0,x1] x [y0,y1], written to @p out as a JSON array. */
+static int write_probe_grid(FILE * out, const GSHGEOM_Flat_Path * body, double x0, double y0, double x1, double y1) {
   size_t inside = 0;
   size_t outside = 0;
   fputs("[", out);
@@ -180,14 +190,59 @@ static int write_probes(FILE * out, const GSHSCENE_Resource * line, const GSHSCE
     }
   }
   fputs("]", out);
-  gshgeom_stroke_outline_destroy(outline);
   return inside > 0 && outside > 0; /* a probe set that is all one answer measures nothing */
 }
 
+/** The probes of the stroke of @p line with @p st, from shape-geometry's exact expansion. */
+static int write_probes(FILE * out, const GSHSCENE_Resource * line, const GSHSCENE_Resource * st, double x0, double y0,
+    double x1, double y1) {
+  GSHGEOM_Stroke gs;
+  GSHGEOM_Map flip;
+  GSHGEOM_Map scale;
+  GSHGEOM_Map m;
+  GSHGEOM_Stroke_Outline * outline = NULL;
+  if (gshscene_resource_stroke_geometry(st, &gs) != GSHSCENE_OK || gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK ||
+      gshgeom_map_scale(2, SCALE, SCALE, 1.0, &scale) != GSHGEOM_OK || gshgeom_map_compose(&scale, &flip, &m) != GSHGEOM_OK ||
+      gshgeom_stroke_expand(gshscene_resource_path(line), &gs, &m, NULL, NULL, &outline) != GSHGEOM_OK) {
+    return 0;
+  }
+  probe_rule = GSHGEOM_FILL_NONZERO;
+  int ok = write_probe_grid(out, gshgeom_stroke_outline_body(outline), x0, y0, x1, y1);
+  gshgeom_stroke_outline_destroy(outline);
+  return ok;
+}
+
+/** The probes of a fill of @p path under @p rule: the path flattened and hit-tested by shape-geometry. */
+static int write_fill_probes(FILE * out, const GSHGEOM_Path * path, GSHGEOM_Fill_Rule rule, double x0, double y0, double x1,
+    double y1) {
+  GSHGEOM_Map flip;
+  GSHGEOM_Map scale;
+  GSHGEOM_Map m;
+  GSHGEOM_Flat_Path * flat = NULL;
+  if (gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK || gshgeom_map_scale(2, SCALE, SCALE, 1.0, &scale) != GSHGEOM_OK ||
+      gshgeom_map_compose(&scale, &flip, &m) != GSHGEOM_OK || gshgeom_path_flatten(path, &m, NULL, NULL, &flat) != GSHGEOM_OK) {
+    return 0;
+  }
+  probe_rule = rule;
+  int ok = write_probe_grid(out, flat, x0, y0, x1, y1);
+  gshgeom_flat_path_destroy(flat);
+  return ok;
+}
+
 /** Render @p f's list to DIR/NAME.dxf, and write DIR/NAME.expect.json with the probes of its one stroke. */
+static int emit_kind(const char * dir, const char * name, Fixture * f, const GSHSCENE_Resource * line,
+    const GSHSCENE_Resource * st, uint32_t unit, int insunits, double x0, double y0, double x1, double y1,
+    const double * vertices, size_t vertex_count, int fill, GSHGEOM_Fill_Rule rule);
+
 static int emit(const char * dir, const char * name, Fixture * f, const GSHSCENE_Resource * line,
     const GSHSCENE_Resource * st, uint32_t unit, int insunits, double x0, double y0, double x1, double y1,
     const double * vertices, size_t vertex_count) {
+  return emit_kind(dir, name, f, line, st, unit, insunits, x0, y0, x1, y1, vertices, vertex_count, 0, GSHGEOM_FILL_NONZERO);
+}
+
+static int emit_kind(const char * dir, const char * name, Fixture * f, const GSHSCENE_Resource * line,
+    const GSHSCENE_Resource * st, uint32_t unit, int insunits, double x0, double y0, double x1, double y1,
+    const double * vertices, size_t vertex_count, int fill, GSHGEOM_Fill_Rule rule) {
   char path[1024];
   snprintf(path, sizeof path, "%s/%s.dxf", dir, name);
   FILE * out = fopen(path, "wb");
@@ -222,10 +277,10 @@ static int emit(const char * dir, const char * name, Fixture * f, const GSHSCENE
   }
   fprintf(out, "{\"insunits\": %d, \"entities\": [", insunits);
   if (line) {
-    fputs("{\"type\": \"LWPOLYLINE\"}", out);
+    fputs(fill ? "{\"type\": \"HATCH\"}" : "{\"type\": \"LWPOLYLINE\"}", out);
   }
   fputs("], ", out);
-  if (line) {
+  if (line && !fill) {
     /* What a reader that ignores widths must still find: the centerline's vertices and box, in DXF space (y up). */
     GSHGEOM_Bounds b;
     gshgeom_path_bounds(gshscene_resource_path(line), &b);
@@ -241,7 +296,9 @@ static int emit(const char * dir, const char * name, Fixture * f, const GSHSCENE
     fputs("], ", out);
   }
   fputs("\"probes\": ", out);
-  if (line) {
+  if (line && fill) {
+    ok = write_fill_probes(out, gshscene_resource_path(line), rule, x0, y0, x1, y1) && ok;
+  } else if (line) {
     ok = write_probes(out, line, st, x0, y0, x1, y1) && ok;
   } else {
     fputs("[]", out);
@@ -334,6 +391,131 @@ int main(int argc, char ** argv) {
     }
     static const double corners[] = {0, 0, 6, 0, 6, 6, 0, 6};
     ok = ok && stroke(&f, line, st) && emit(dir, "bulge", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -10, 13, 3, corners, 4);
+    fixture_end(&f);
+  }
+  /* Fills: nested squares of opposite winding, a rounded rectangle, a circle, a turned ellipse, a cubic blob, two shapes. */
+  {
+    GSHGEOM_Path * p = NULL;
+    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      gshgeom_path_move_to(p, pt(0, 0));
+      gshgeom_path_line_to(p, pt(10, 0));
+      gshgeom_path_line_to(p, pt(10, 10));
+      gshgeom_path_line_to(p, pt(0, 10));
+      gshgeom_path_close(p);
+      gshgeom_path_move_to(p, pt(3, 3));
+      gshgeom_path_line_to(p, pt(3, 7));
+      gshgeom_path_line_to(p, pt(7, 7));
+      gshgeom_path_line_to(p, pt(7, 3));
+      gshgeom_path_close(p);
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
+          emit_kind(dir, "fill-hole", &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -2, -12, 12, 2, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  {
+    GSHGEOM_Path * p = NULL;
+    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      gshgeom_path_move_to(p, pt(2, 0));
+      gshgeom_path_line_to(p, pt(8, 0));
+      gshgeom_path_arc_center_to(p, pt(8, 2), 2.0, 2.0, 0.0, GSHGEOM_ANGLE_DEGREES, 270.0, 90.0, NULL);
+      gshgeom_path_line_to(p, pt(10, 8));
+      gshgeom_path_arc_center_to(p, pt(8, 8), 2.0, 2.0, 0.0, GSHGEOM_ANGLE_DEGREES, 0.0, 90.0, NULL);
+      gshgeom_path_line_to(p, pt(2, 10));
+      gshgeom_path_arc_center_to(p, pt(2, 8), 2.0, 2.0, 0.0, GSHGEOM_ANGLE_DEGREES, 90.0, 90.0, NULL);
+      gshgeom_path_line_to(p, pt(0, 2));
+      gshgeom_path_arc_center_to(p, pt(2, 2), 2.0, 2.0, 0.0, GSHGEOM_ANGLE_DEGREES, 180.0, 90.0, NULL);
+      gshgeom_path_close(p);
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
+          emit_kind(dir, "fill-rounded", &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -2, -12, 12, 2, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  {
+    GSHGEOM_Path * p = NULL;
+    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      gshgeom_path_arc_center_to(p, pt(5, 5), 4.0, 4.0, 0.0, GSHGEOM_ANGLE_DEGREES, 0.0, 360.0, NULL);
+      gshgeom_path_close(p);
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
+          emit_kind(dir, "fill-circle", &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -1, -11, 11, 1, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  {
+    GSHGEOM_Path * p = NULL;
+    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      gshgeom_path_arc_center_to(p, pt(6, 6), 5.0, 1.5, 30.0, GSHGEOM_ANGLE_DEGREES, 0.0, 360.0, NULL);
+      gshgeom_path_close(p);
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
+          emit_kind(dir, "fill-ellipse", &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -1, -12, 12, 1, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  {
+    GSHGEOM_Path * p = NULL;
+    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      const double w[3] = {1.0, 0.7071067811865476, 1.0};
+      gshgeom_path_move_to(p, pt(0, 0));
+      gshgeom_path_cubic_to(p, pt(0, 8), pt(10, 8), pt(10, 0));
+      gshgeom_path_rational_quadratic_to(p, pt(5, -6), pt(0, 0), w);
+      gshgeom_path_close(p);
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
+          emit_kind(dir, "fill-curves", &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -2, -8, 12, 5, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  {
+    GSHGEOM_Path * p = NULL;
+    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      gshgeom_path_move_to(p, pt(0, 0));
+      gshgeom_path_line_to(p, pt(4, 0));
+      gshgeom_path_line_to(p, pt(4, 4));
+      gshgeom_path_line_to(p, pt(0, 4));
+      gshgeom_path_close(p);
+      gshgeom_path_move_to(p, pt(10, 0));
+      gshgeom_path_line_to(p, pt(10, 4));
+      gshgeom_path_line_to(p, pt(14, 4));
+      gshgeom_path_line_to(p, pt(14, 0));
+      gshgeom_path_close(p);
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
+          emit_kind(dir, "fill-two", &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -2, -6, 16, 2, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  /* Partial arcs in edge paths, in each sense: half discs closed by a cubic, and elliptical sectors. */
+  for (int variant = 0; variant < 4; variant++) {
+    static const char * names[4] = {"fill-halfdisc-cw", "fill-halfdisc-ccw", "fill-sector-cw", "fill-sector-ccw"};
+    GSHGEOM_Path * p = NULL;
+    ok = ok && fixture_begin(&f) && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      if (variant < 2) {
+        double sign = variant == 0 ? 1.0 : -1.0;
+        gshgeom_path_move_to(p, pt(0, 0));
+        gshgeom_path_arc_center_to(p, pt(5, 0), 5.0, 5.0, 0.0, GSHGEOM_ANGLE_DEGREES, 180.0, sign * 180.0, NULL);
+        gshgeom_path_cubic_to(p, pt(10, sign * 6), pt(0, sign * 6), pt(0, 0));
+      } else {
+        /* An elliptical sector: from the center out to an arc of a turned ellipse, along it, and back. */
+        double sweep = variant == 2 ? 100.0 : -100.0;
+        gshgeom_path_move_to(p, pt(6, 6));
+        gshgeom_path_line_to(p, pt(6 + 5.0 * 0.8660254037844387 - 0.0, 6 + 5.0 * 0.5));
+        gshgeom_path_arc_center_to(p, pt(6, 6), 5.0, 2.5, 30.0, GSHGEOM_ANGLE_DEGREES, 0.0, sweep, NULL);
+      }
+      gshgeom_path_close(p);
+      const GSHSCENE_Resource * shape = path_resource(&f, p);
+      ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
+          emit_kind(dir, names[variant], &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -3, -14, 13, 6, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
     fixture_end(&f);
   }
   if (!ok) {

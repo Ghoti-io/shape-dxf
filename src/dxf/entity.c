@@ -80,7 +80,7 @@ void gshdxf_run_extend(Gshdxf_Run * run, double x, double y) {
 }
 
 /** The tags every entity starts with, up to and including its color and transparency. */
-static void common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color) {
+void gshdxf_ent_common(Gshdxf_Run * run, const char * type, int32_t layer, const Gshdxf_Color * color) {
   Gshdxf_Buf * b = &run->body;
   char name[16];
   gshdxf_tag_begin(b, type);
@@ -102,7 +102,7 @@ static void common(Gshdxf_Run * run, const char * type, int32_t layer, const Gsh
 void gshdxf_ent_lwpolyline(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, const Gshdxf_Vertex * v,
     size_t count, int closed, int per_vertex_widths, double const_width) {
   Gshdxf_Buf * b = &run->body;
-  common(run, "LWPOLYLINE", layer, color);
+  gshdxf_ent_common(run, "LWPOLYLINE", layer, color);
   gshdxf_tag_str(b, 100, "AcDbPolyline");
   gshdxf_tag_int(b, 90, (long long)count);
   gshdxf_tag_int(b, 70, closed ? 1 : 0);

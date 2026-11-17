@@ -27,6 +27,7 @@ import sys
 
 try:
     import ezdxf
+    from ezdxf import path as ezpath
     from ezdxf.render.trace import TraceBuilder
 except ImportError:
     if os.environ.get("GSHDXF_ORACLE_REQUIRED") == "1":
@@ -73,7 +74,19 @@ def check(path, expect):
             if e.dxftype() == "LWPOLYLINE":
                 for face in TraceBuilder.from_polyline(e, segments=128).faces():
                     faces.append([(v.x, v.y) for v in face])
-        bad = [(x, y, want) for x, y, want in probes if covered(faces, x, y) != bool(want)]
+        # A HATCH in normal style is its boundary paths filled by odd parity, each flattened finely by the reader.
+        loops = []
+        for e in doc.modelspace():
+            if e.dxftype() == "HATCH":
+                for p in ezpath.from_hatch(e):
+                    loops.append([(v.x, v.y) for v in p.flattening(0.0005)])
+
+        def drawn(x, y):
+            if covered(faces, x, y):
+                return True
+            return sum(1 for loop in loops if inside_polygon(loop, x, y)) % 2 == 1
+
+        bad = [(x, y, want) for x, y, want in probes if drawn(x, y) != bool(want)]
         if bad:
             problems.append("%d of %d probes disagree with the reader's drawing, e.g. %s" % (len(bad), len(probes), bad[:3]))
         inside = sum(1 for _, _, w in probes if w)

@@ -822,7 +822,7 @@ TEST(Stroke, TheCapsClaimExactlyWhatAPolylineStates) {
                 GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE);
   EXPECT_FALSE(caps.flags & GSHSCENE_CAP_STROKE_EXPAND) << "no expansion yet: a stroke the polyline cannot state is refused";
   EXPECT_EQ(caps.item_kinds, (1u << GSHSCENE_ITEM_GROUP_PUSH) | (1u << GSHSCENE_ITEM_GROUP_POP) | (1u << GSHSCENE_ITEM_INSTANCE) |
-                (1u << GSHSCENE_ITEM_STROKE));
+                (1u << GSHSCENE_ITEM_STROKE) | (1u << GSHSCENE_ITEM_FILL));
   EXPECT_EQ(caps.composites, 1u << GSHSCENE_COMPOSITE_SRC_OVER);
   EXPECT_EQ(caps.gradient_kinds, 0u);
   gshscene_sink_destroy(sink);

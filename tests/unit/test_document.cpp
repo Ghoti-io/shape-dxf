@@ -193,10 +193,12 @@ TEST(Document, CallerMemoryIsRefusedWithAnEntry) {
   EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_CALLER_MEMORY), 1u);
 }
 
-TEST(Document, AFillIsRefusedByThePlanAndTheStreamIsUntouchedUnderStrict) {
+TEST(Document, AClipIsRefusedByThePlanWithItsBlockAndTheStreamIsUntouchedUnderStrict) {
   Scene scene;
   const GSHSCENE_Resource * sq = scene.square(0, 0, 10);
-  ASSERT_EQ(gshscene_list_fill(scene.list, sq, nullptr, GSHGEOM_FILL_NONZERO, nullptr, 0, 0.0), GSHSCENE_OK);
+  ASSERT_EQ(gshscene_list_clip_push(scene.list, sq, nullptr, GSHGEOM_FILL_NONZERO, 0, 0.0), GSHSCENE_OK);
+  scene.stroke(scene.polyline({P(0, 0), P(1, 0)}), scene.style(1.0), Scene::solid(0, 0, 0));
+  ASSERT_EQ(gshscene_list_clip_pop(scene.list), GSHSCENE_OK);
   scene.close();
   Result best;
   render(scene, best);
@@ -204,7 +206,7 @@ TEST(Document, AFillIsRefusedByThePlanAndTheStreamIsUntouchedUnderStrict) {
   EXPECT_EQ(count_entries(best.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_ITEM_KIND), 1u);
   std::vector<Tag> tags;
   ASSERT_TRUE(parse(best.bytes, tags));
-  EXPECT_TRUE(entity_names(tags).empty());
+  EXPECT_TRUE(entity_names(tags).empty()) << "nothing inside a refused clip is drawn unclipped";
   Result strict;
   render(scene, strict, GSHSCENE_UNIT_MILLIMETER, GSHSCENE_RENDER_STRICT);
   EXPECT_EQ(strict.result, GSHSCENE_ERR_REFUSED);

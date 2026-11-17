@@ -1,8 +1,8 @@
 # Design
 
-**Status:** the document frame, the sink's caps and refusals, and strokes written as `LWPOLYLINE`s (constant widths and
-width profiles) are implemented. Fills, hatches, dashes, the exact expansion of strokes a polyline cannot state, and
-complex linetypes follow, each described below as it lands.
+**Status:** the document frame, the sink's caps and refusals, strokes written as `LWPOLYLINE`s (constant widths and
+width profiles) and fills written as `HATCH` entities are implemented. Hatch paints, dashes, the exact expansion of strokes
+a polyline cannot state, and complex linetypes follow, each described below as it lands.
 
 A writer sink of `shape-scene`'s sink contract: it receives a closed list's geometry in model space with its curves
 intact (S16), composes the maps itself and writes DXF entities, not pixels. What a DXF file can say, it says exactly.
@@ -78,6 +78,36 @@ anisotropic local width, degenerate dots) with `STROKE_STYLE`, and the sink refu
 geometry fails the tests above. The caps do not yet claim `STROKE_EXPAND`: the exact expansion of such a stroke into a
 filled outline is written once fills are (see the plan), and until then it is a refusal, never an approximation.
 
+## Fills
+
+A fill is a solid `HATCH` whose boundary paths are the path's subpaths (each closed, as a fill closes it), written in
+the format's normal style: odd parity from the outermost loop in. A hatch's loops must be simple and must not cross or
+touch one another, so a fill is written only when its region is **exactly** that hatch; the test is `src/dxf/region.c`
+and its verdict is one of three:
+
+- **exact**: every loop is simple, the loops are apart, and under the nonzero rule each nested loop is wound opposite to
+  the loop that immediately contains it (then the winding number is 0 or one sign of 1 everywhere and "nonzero" is
+  "odd"). Even-odd needs no orientation. The hatch is written.
+- **not provably exact**: a loop crosses itself or another, two loops touch or come within the test's margin, a spike, or
+  a nested loop wound as its container under nonzero (winding 2, which odd parity would hollow). The fill is **refused**,
+  reason `REGION` (new in shape-scene, reported by the sink because only the geometry decides it). It is never written as
+  a neighboring region.
+- **too large to certify**: more than 4096 flattened edges. Refused as `RESOURCE_LIMIT`.
+
+The test is sufficient and not necessary: loops are flattened at a tolerance of 2^-14 of the path's diagonal (lines
+themselves, arcs by their angle, polynomial curves until their inner control points are within tolerance of the chord,
+rational curves at 128 parameters, the one sampled case), non-neighboring edges must be farther apart than four
+tolerances (a curve lies within one tolerance of its chord, so curves whose chords are that far apart cannot touch), and
+containment is decided on one vertex of the inner loop. A region that is valid but fails the test is refused, not
+approximated. Loops of one or two points, and loops whose points are all on one line (decided exactly), cover nothing and
+are not written. A plane has no boundary and a glyph run's region is a union of its glyphs', so both are refused `REGION`.
+
+The boundary path of each loop keeps the segments exactly: a loop of lines and circular arcs is a polyline path (vertices
+and bulges, an arc past a half turn split at its middle); any other loop is an edge path of line, circular arc, elliptical
+arc (major axis from the conjugate half-diameters, minor over major, parameters in the format's counterclockwise sense) and
+spline edges (a Bezier span of degree 2 or 3, rational with its weights). Nothing is flattened. A clockwise arc or ellipse
+edge is stored by the complementary angles with its counterclockwise flag clear, as the readers read it.
+
 ## Colors
 
 A color is `0x00RRGGBB` true color (group 420) with its alpha as entity transparency (group 440, `0x02000000 | alpha`).
@@ -98,7 +128,11 @@ exactly those 33, generated from ezdxf's table by `tools/gen-aci.py`, and the si
   of corners, per-vertex widths and bulges) and every probe point must agree with shape-geometry's exact expansion of the
   same centerline and style, tested by its own hit test, at points whose answer is the same at the point and at eight
   points 0.03 units around it. Every fixture agrees (a line, an elbow, a closed rectangle, a taper with a 135 degree
-  corner, a swell with a stop in a segment and a quarter turn, a line-arc-line with a half circle).
+  corner, a swell with a stop in a segment and a quarter turn, a line-arc-line with a half circle). A HATCH is read as its
+  boundary paths filled by odd parity (the reader's own conversion of polyline paths, arc, ellipse and spline edges), and
+  every probe must agree with the fill's rule over the same path flattened by shape-geometry: a square with a hole, a
+  rounded rectangle, a circle, a turned ellipse, a path of a cubic and a rational quadratic, two separate loops, half
+  discs closed by a cubic in each sense of arc (the stored complementary angles), and elliptical sectors in each sense.
 - **LibreOffice** (headless, to SVG): it draws the file's *centerline*, scaled to fit its page, and the check requires
   the expected vertices and box. **Recorded disagreements**: LibreOffice does not draw a polyline's segment widths (it
   strokes the centerline), and it draws the *chords* of a wide polyline's bulge segments, not their arcs; both are facts

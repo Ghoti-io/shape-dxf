@@ -31,6 +31,7 @@
 #include "internal.h"
 
 #include "geom.h"
+#include "region.h"
 
 #include <ghoti.io/shape-geometry/map.h>
 #include <ghoti.io/shape-scene/list.h>
@@ -50,7 +51,8 @@ static GSHSCENE_Result op_caps(void * impl, const GSHSCENE_Target * target, GSHS
   }
   memset(out, 0, sizeof *out);
   out->item_kinds = (UINT32_C(1) << GSHSCENE_ITEM_GROUP_PUSH) | (UINT32_C(1) << GSHSCENE_ITEM_GROUP_POP) |
-      (UINT32_C(1) << GSHSCENE_ITEM_INSTANCE) | (UINT32_C(1) << GSHSCENE_ITEM_STROKE);
+      (UINT32_C(1) << GSHSCENE_ITEM_INSTANCE) | (UINT32_C(1) << GSHSCENE_ITEM_STROKE) |
+      (UINT32_C(1) << GSHSCENE_ITEM_FILL);
   /* What a polyline states exactly (design.md, strokes): a miter join, a butt cap, a local width under a similarity, a
    * width that varies along the line.  Everything else a stroke can ask for is not native. */
   out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |
@@ -175,6 +177,79 @@ static GSHSCENE_Result stroke_unit(Gshdxf_Run * run, const GSHSCENE_Item * item,
   return GSHSCENE_OK;
 }
 
+/**
+ * A fill: a HATCH whose loops are the path's subpaths, when that is exactly the region the fill covers (region.c), else
+ * refused (`REGION`): never written as the wrong region.
+ */
+static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
+  if (gshscene_paint_notice(item, run->maps, count - 1, &run->job->target.map)) {
+    return GSHSCENE_OK; /* the plan wrote the notice: it draws nothing */
+  }
+  /* A plane has no boundary and a glyph run's region is a union of its glyphs': neither is a set of loops. */
+  const GSHGEOM_Path * path = gshscene_resource_path(item->resource);
+  if (!path) {
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);
+  }
+  GSHGEOM_Map composed;
+  Gshdxf_Color color;
+  if (unit_map(run, item, count, &composed)) {
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+  }
+  GSHSCENE_Result r = gshdxf_color_resolve(&item->paint, run->job->request.list, &run->job->target_space, run->opacity,
+      run->sink->config.color_mode, &color);
+  if (r != GSHSCENE_OK) {
+    return r == GSHSCENE_ERR_OOM ? r : refuse_here(run, item, chain, count, GSHSCENE_REASON_PALETTE_ENTRY);
+  }
+  Gshdxf_Geom g;
+  r = gshdxf_geom_build(&g, &run->sink->alloc, path, &composed);
+  if (r != GSHSCENE_OK) {
+    return r == GSHSCENE_ERR_LIMIT ? refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT) : r;
+  }
+  Gshdxf_Region region;
+  Gshdxf_Verdict v = gshdxf_region_analyze(&region, &run->sink->alloc, &g, item->fill_rule);
+  if (v == GSHDXF_REGION_OOM) {
+    gshdxf_geom_free(&g);
+    return GSHSCENE_ERR_OOM;
+  }
+  if (v != GSHDXF_REGION_EXACT) {
+    gshdxf_region_free(&region);
+    gshdxf_geom_free(&g);
+    return refuse_here(run, item, chain, count,
+        v == GSHDXF_REGION_TOO_LARGE ? GSHSCENE_REASON_RESOURCE_LIMIT : GSHSCENE_REASON_REGION);
+  }
+  size_t loops = 0;
+  for (size_t i = 0; i < region.count; i++) {
+    loops += region.loops[i].skip ? 0 : 1;
+  }
+  r = GSHSCENE_OK;
+  if (loops > 0) {
+    r = gshdxf_run_layer(run, item->layer);
+    size_t mark = run->body.len;
+    uint64_t handle_mark = run->next_handle;
+    if (r == GSHSCENE_OK) {
+      gshdxf_ent_hatch_begin(run, item->layer, &color, loops);
+      for (size_t i = 0; i < region.count; i++) {
+        if (!region.loops[i].skip) {
+          gshdxf_ent_hatch_path(run, &g, &g.subs[region.loops[i].sub], region.loops[i].depth == 0);
+        }
+      }
+      gshdxf_ent_hatch_end(run);
+      if (run->body.failed) {
+        int failed = run->body.failed;
+        gshdxf_buf_truncate(&run->body, mark);
+        run->next_handle = handle_mark;
+        r = failed == GSHDXF_ERR_OOM ? GSHSCENE_ERR_OOM : GSHSCENE_ERR_LIMIT;
+      }
+    }
+  }
+  gshdxf_region_free(&region);
+  gshdxf_geom_free(&g);
+  if (r == GSHSCENE_ERR_LIMIT) {
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+  }
+  return r;
+}
+
 static GSHSCENE_Result unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
   if (skip_step(run, item, count)) {
     return GSHSCENE_OK;
@@ -209,6 +284,8 @@ static GSHSCENE_Result unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const 
       return GSHSCENE_OK; /* the walk enters the picture; its items are composed through this map */
     case GSHSCENE_ITEM_STROKE:
       return stroke_unit(run, item, chain, count);
+    case GSHSCENE_ITEM_FILL:
+      return fill_unit(run, item, chain, count);
     default:
       return GSHSCENE_ERR_INTERNAL; /* a kind the caps do not claim reached the sink */
   }
