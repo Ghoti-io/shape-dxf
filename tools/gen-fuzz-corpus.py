@@ -23,7 +23,7 @@ import os
 import sys
 
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fuzz", "corpus", "dxf")
-FILES = 96
+FILES = 160
 
 
 class Rng:

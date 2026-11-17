@@ -316,7 +316,7 @@ static GSHGEOM_Point pt(Input * in) {
   return p;
 }
 
-static const GSHSCENE_Resource * make_path(Build * b, Input * in) {
+static const GSHSCENE_Resource * make_path(Build * b, Input * in, int plain) {
   GSHGEOM_Path * path = NULL;
   if (gshgeom_path_create(NULL, NULL, 2, &path) != GSHGEOM_OK) {
     return NULL;
@@ -324,7 +324,7 @@ static const GSHSCENE_Resource * make_path(Build * b, Input * in) {
   unsigned n = 1 + next(in) % 8;
   gshgeom_path_move_to(path, pt(in));
   for (unsigned i = 0; i < n; i++) {
-    switch (next(in) % 12) {
+    switch (plain ? 0u : next(in) % 12) { /* plain: one subpath of lines, which a polyline states */
     case 0:
     case 1:
     case 2:
@@ -362,6 +362,31 @@ static const GSHSCENE_Resource * make_path(Build * b, Input * in) {
     b->refused++;
   }
   gshgeom_path_destroy(path);
+  hold(b, r);
+  return r;
+}
+
+/** A glyph run of one to three glyphs, each the outline @p outline at a position. */
+static const GSHSCENE_Resource * make_run(Build * b, Input * in, const GSHSCENE_Resource * outline) {
+  GSHSCENE_Glyph glyphs[3];
+  memset(glyphs, 0, sizeof glyphs);
+  unsigned n = 1 + next(in) % 3;
+  for (unsigned i = 0; i < n; i++) {
+    glyphs[i].id = i + 1;
+    glyphs[i].x = coord(in);
+    glyphs[i].y = coord(in);
+    glyphs[i].outline = outline;
+  }
+  GSHSCENE_Glyph_Run run;
+  memset(&run, 0, sizeof run);
+  run.source = GSHSCENE_GLYPHS_FROM_OUTLINES;
+  run.glyph_count = n;
+  run.glyphs = glyphs;
+  const GSHSCENE_Resource * r = NULL;
+  if (gshscene_store_intern_glyph_run(b->store, &run, &r) != GSHSCENE_OK) {
+    b->refused++;
+    return outline;
+  }
   hold(b, r);
   return r;
 }
@@ -570,7 +595,7 @@ static void build(Build * b, Input * in) {
           b->refused++;
         }
       } else {
-        const GSHSCENE_Resource * s = make_path(b, in);
+        const GSHSCENE_Resource * s = make_path(b, in, 0);
         GSHGEOM_Map m = make_map(in);
         if (s && gshscene_list_clip_push(b->list, s, &m, GSHGEOM_FILL_NONZERO, layer, 0.0) == GSHSCENE_OK) {
           b->stack[b->depth++] = 2;
@@ -581,7 +606,10 @@ static void build(Build * b, Input * in) {
     switch (r % 8) {
     case 0:
     case 1: {
-      const GSHSCENE_Resource * s = make_path(b, in);
+      const GSHSCENE_Resource * s = make_path(b, in, 0);
+      if (s && next(in) % 4 == 0) {
+        s = make_run(b, in, s); /* the same shape as a glyph run: some glyphs at positions */
+      }
       GSHGEOM_Map m = make_map(in);
       GSHSCENE_Paint p = make_paint(in);
       if (s) {
@@ -590,7 +618,7 @@ static void build(Build * b, Input * in) {
       break;
     }
     case 6: {
-      const GSHSCENE_Resource * s = make_path(b, in);
+      const GSHSCENE_Resource * s = make_path(b, in, 0);
       GSHGEOM_Map m = make_map(in);
       if (s) {
         make_hatch_fill(b, in, s, &m, layer);
@@ -598,7 +626,7 @@ static void build(Build * b, Input * in) {
       break;
     }
     default: {
-      const GSHSCENE_Resource * s = make_path(b, in);
+      const GSHSCENE_Resource * s = make_path(b, in, next(in) % 2);
       const GSHSCENE_Resource * st = make_style(b, in);
       GSHGEOM_Map m = make_map(in);
       GSHSCENE_Paint p = make_paint(in);

@@ -192,8 +192,8 @@
  {
   "id": "snk-claims-caller-memory",
   "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_CALLER_MEMORY;",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_GLYPHS_FROM_FONT;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_GLYPHS_FROM_FONT | GSHSCENE_CAP_CALLER_MEMORY;",
   "tests": [
    "testDocument"
   ]
@@ -978,7 +978,7 @@
  {
   "id": "snk-fill-plane",
   "file": "dxf/sink.c",
-  "find": "  if (!path) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);\n  }",
+  "find": "  if (gshscene_resource_kind(item->resource) != GSHSCENE_RESOURCE_GLYPH_RUN) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);\n  }",
   "replace": "",
   "tests": [
    "testFill"
@@ -1463,8 +1463,8 @@
  {
   "id": "snk-hatch-claim",
   "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_STROKE_EXPAND;",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_GLYPHS_FROM_FONT;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_GLYPHS_FROM_FONT;",
   "tests": [
    "testHatch"
   ]
@@ -1612,8 +1612,8 @@
  {
   "id": "snk-expand-claim",
   "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_GLYPHS_FROM_FONT;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_GLYPHS_FROM_FONT;",
   "tests": [
    "testExpand",
    "testStroke"
@@ -2257,5 +2257,62 @@
   "tests": [
    "testDocument"
   ]
+ },
+ {
+  "id": "glyph-path-not-direct",
+  "file": "dxf/sink.c",
+  "find": "  if (path) {\n    return fill_path(run, item, chain, count, path);",
+  "replace": "  if (0 && path) {\n    return fill_path(run, item, chain, count, path);",
+  "tests": [
+   "testFill",
+   "testDocument",
+   "testHatch"
+  ]
+ },
+ {
+  "id": "glyph-notes-not-reported",
+  "file": "dxf/sink.c",
+  "find": "if (notes[i].entry_class != 0 && notes[i].reason != 0) {",
+  "replace": "if (0 && notes[i].entry_class != 0 && notes[i].reason != 0) {",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-font-cap-missing",
+  "file": "dxf/sink.c",
+  "find": " | GSHSCENE_CAP_GLYPHS_FROM_FONT;",
+  "replace": ";",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-not-a-run",
+  "file": "dxf/sink.c",
+  "find": "!= GSHSCENE_RESOURCE_GLYPH_RUN",
+  "replace": "== GSHSCENE_RESOURCE_GLYPH_RUN",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-fill-skipped",
+  "file": "dxf/sink.c",
+  "find": "      r = fill_path(run, item, chain, count, owned);",
+  "replace": "      r = GSHSCENE_OK;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-limit-is-region",
+  "file": "dxf/sink.c",
+  "find": "  } else if (gres == GSHSCENE_ERR_LIMIT) {\n    r = refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);",
+  "replace": "  } else if (gres == GSHSCENE_ERR_LIMIT) {\n    r = refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);",
+  "tests": [
+   "testFill"
+  ],
+  "equivalent": "a run past the geometry library's element limit is the only way here and a test would need millions of glyph elements; both reasons refuse the item whole and the fuzz target's limits do not reach it"
  }
 ]

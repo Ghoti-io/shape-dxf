@@ -27,6 +27,8 @@
 
 #include "../dxf_helpers.h"
 
+#include <ghoti.io/shape-scene/testing/glyph_test_provider.h>
+
 #include <cmath>
 
 using namespace dxf;
@@ -501,6 +503,148 @@ TEST(Fill, ADrawingVerbAfterACloseBeginsANewSubpathAtItsStart) {
   std::vector<Tag> tags;
   ASSERT_TRUE(parse(r.bytes, tags));
   EXPECT_EQ(entities(tags).size() + count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 1u);
+}
+
+namespace {
+
+/** A glyph run from outlines: each glyph a path in run space, drawn translated by its position. */
+const GSHSCENE_Resource * outline_run(Scene & scene, std::vector<std::pair<const GSHSCENE_Resource *, GSHGEOM_Point>> glyphs) {
+  std::vector<GSHSCENE_Glyph> gl;
+  uint32_t id = 1;
+  for (auto & g : glyphs) {
+    GSHSCENE_Glyph x;
+    std::memset(&x, 0, sizeof x);
+    x.id = id++;
+    x.x = g.second.x;
+    x.y = g.second.y;
+    x.outline = g.first;
+    gl.push_back(x);
+  }
+  GSHSCENE_Glyph_Run run;
+  std::memset(&run, 0, sizeof run);
+  run.source = GSHSCENE_GLYPHS_FROM_OUTLINES;
+  run.glyph_count = gl.size();
+  run.glyphs = gl.data();
+  const GSHSCENE_Resource * r = nullptr;
+  EXPECT_EQ(gshscene_store_intern_glyph_run(scene.store, &run, &r), GSHSCENE_OK);
+  scene.held.push_back(r);
+  return r;
+}
+
+} // namespace
+
+TEST(Fill, AGlyphRunIsOneRegionAndItsGlyphsAreItsLoops) {
+  Scene scene;
+  const GSHSCENE_Resource * box = sq(scene, 0, 0, 4);
+  const GSHSCENE_Resource * run = outline_run(scene, {{box, P(0, 0)}, {box, P(10, 0)}, {box, P(20, 5)}});
+  scene.fill(run, NZ, Scene::solid(0, 0, 0));
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 1u) << "one fill, one hatch";
+  EXPECT_EQ(e[0].type, "HATCH");
+  EXPECT_EQ(e[0].get(91), "3") << "a loop for each glyph";
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 0u);
+  // The third glyph is where its position put it: x in [20, 24], y in [5, 9] (DXF y is up).
+  double minx = 1e300, maxx = -1e300;
+  std::vector<std::string> xs = e[0].all(10);
+  for (size_t i = 1; i < xs.size(); i++) { // the first is the hatch's elevation point
+    double x = std::strtod(xs[i].c_str(), nullptr);
+    minx = std::min(minx, x);
+    maxx = std::max(maxx, x);
+  }
+  EXPECT_DOUBLE_EQ(minx, 0.0);
+  EXPECT_DOUBLE_EQ(maxx, 24.0);
+}
+
+TEST(Fill, AGlyphRunUnderAMapIsPlacedByIt) {
+  Scene scene;
+  const GSHSCENE_Resource * box = sq(scene, 0, 0, 4);
+  const GSHSCENE_Resource * run = outline_run(scene, {{box, P(2, 0)}});
+  GSHGEOM_Map m;
+  ASSERT_EQ(gshgeom_map_translate(2, 100.0, 0.0, 0.0, &m), GSHGEOM_OK);
+  scene.fill(run, NZ, Scene::solid(0, 0, 0), &m);
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 1u);
+  double minx = 1e300;
+  std::vector<std::string> xs = e[0].all(10);
+  for (size_t i = 1; i < xs.size(); i++) {
+    minx = std::min(minx, std::strtod(xs[i].c_str(), nullptr));
+  }
+  EXPECT_DOUBLE_EQ(minx, 102.0);
+}
+
+namespace {
+
+const GSHSCENE_Resource * font_run(Scene & scene, GSHSCENE_Test_Provider & tp, std::vector<uint32_t> ids, double size = 16.0) {
+  const GSHSCENE_Resource * face = gshscene_tp_face(scene.store, &tp, 0, 1, 0);
+  EXPECT_NE(face, nullptr);
+  scene.held.push_back(face);
+  std::vector<GSHSCENE_Glyph> gl;
+  double x = 0.0;
+  for (uint32_t id : ids) {
+    GSHSCENE_Glyph g;
+    std::memset(&g, 0, sizeof g);
+    g.id = id;
+    g.x = x;
+    x += size;
+    gl.push_back(g);
+  }
+  GSHSCENE_Glyph_Run run;
+  std::memset(&run, 0, sizeof run);
+  run.source = GSHSCENE_GLYPHS_FROM_FONT;
+  run.face = face;
+  run.size = size;
+  run.glyph_count = gl.size();
+  run.glyphs = gl.data();
+  const GSHSCENE_Resource * r = nullptr;
+  EXPECT_EQ(gshscene_store_intern_glyph_run(scene.store, &run, &r), GSHSCENE_OK);
+  scene.held.push_back(r);
+  return r;
+}
+
+} // namespace
+
+TEST(Fill, AGlyphRunFromAFontIsFilledWithItsHolesAndAGlyphTheFaceCannotGiveIsReported) {
+  GSHSCENE_Test_Provider tp;
+  std::memset(&tp, 0, sizeof tp);
+  gshscene_tp_reset(&tp);
+  Scene scene;
+  scene.fill(font_run(scene, tp, {1, 4}), NZ, Scene::solid(0, 0, 0));
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 1u);
+  EXPECT_EQ(e[0].type, "HATCH");
+  EXPECT_EQ(e[0].get(91), "2") << "glyph 1 is a rectangle with a hole";
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_GLYPH_UNAVAILABLE), 1u) << "glyph 4 failed in the provider";
+}
+
+TEST(Fill, AGlyphRunWithCurvedOutlinesIsFilled) {
+  GSHSCENE_Test_Provider tp;
+  std::memset(&tp, 0, sizeof tp);
+  gshscene_tp_reset(&tp);
+  Scene scene;
+  scene.fill(font_run(scene, tp, {2}), NZ, Scene::solid(0, 0, 0));
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 1u);
+  EXPECT_EQ(e[0].get(91), "2") << "an outer loop and a hole";
+}
+
+TEST(Fill, GlyphsThatOverlapAreRefusedAsARegionTheLoopsCannotState) {
+  Scene scene;
+  const GSHSCENE_Resource * box = sq(scene, 0, 0, 4);
+  scene.fill(outline_run(scene, {{box, P(0, 0)}, {box, P(2, 1)}}), NZ, Scene::solid(0, 0, 0));
+  Result r;
+  EXPECT_TRUE(draw(scene, r).empty());
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 1u);
+}
+
+TEST(Fill, AnEmptyGlyphRunDrawsNothing) {
+  Scene scene;
+  scene.fill(outline_run(scene, {}), NZ, Scene::solid(0, 0, 0));
+  Result r;
+  EXPECT_TRUE(draw(scene, r).empty());
 }
 
 TEST(Fill, AFillOfAThinSliverIsRefusedRatherThanWrittenWithAPossibleCrossing) {

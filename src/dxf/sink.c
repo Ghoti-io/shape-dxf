@@ -60,7 +60,7 @@ static GSHSCENE_Result op_caps(void * impl, const GSHSCENE_Target * target, GSHS
       GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH |
       GSHSCENE_STROKE_NATIVE_LINETYPE;
   out->composites = UINT32_C(1) << GSHSCENE_COMPOSITE_SRC_OVER;
-  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;
+  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_GLYPHS_FROM_FONT;
   out->cancel_unit = GSHSCENE_CANCEL_BETWEEN_UNITS;
   out->cancel_work_bound = 1;
   out->work_measure = "units";
@@ -201,17 +201,13 @@ static GSHSCENE_Result stroke_unit(Gshdxf_Run * run, const GSHSCENE_Item * item,
  * A fill: a HATCH whose loops are the path's subpaths, when that is exactly the region the fill covers (region.c), else
  * refused (`REGION`): never written as the wrong region.
  */
-static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
+static GSHSCENE_Result fill_path(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count,
+    const GSHGEOM_Path * path) {
   int hatched = item->paint.kind == GSHSCENE_PAINT_HATCH;
   GSHSCENE_Reason notice = hatched ? gshscene_hatch_notice(item, run->maps, count - 1, &run->job->target.map)
                                    : gshscene_paint_notice(item, run->maps, count - 1, &run->job->target.map);
   if (notice && notice != GSHSCENE_REASON_HATCH_DEGENERATE) {
     return GSHSCENE_OK; /* the plan wrote the notice: it draws nothing */
-  }
-  /* A plane has no boundary and a glyph run's region is a union of its glyphs': neither is a set of loops. */
-  const GSHGEOM_Path * path = gshscene_resource_path(item->resource);
-  if (!path) {
-    return refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);
   }
   GSHGEOM_Map composed;
   Gshdxf_Color color;
@@ -298,6 +294,52 @@ static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, c
   if (r == GSHSCENE_ERR_LIMIT) {
     return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
   }
+  return r;
+}
+
+/**
+ * A fill: of a path, or of a glyph run, which is one region (shape-scene's glyph.h: the run's outlines placed in its model space, as one
+ * path) and so is filled as that path is, its notes reported glyph by glyph.  A plane has no boundary: it is no set of loops.
+ */
+static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
+  const GSHGEOM_Path * path = gshscene_resource_path(item->resource);
+  if (path) {
+    return fill_path(run, item, chain, count, path);
+  }
+  if (gshscene_resource_kind(item->resource) != GSHSCENE_RESOURCE_GLYPH_RUN) {
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);
+  }
+  GSHSCENE_Glyph_Run gr;
+  if (gshscene_resource_glyph_run(item->resource, &gr) != GSHSCENE_OK) {
+    return GSHSCENE_ERR_INTERNAL;
+  }
+  const GSHSCENE_Allocator * a = &run->sink->alloc;
+  GSHSCENE_Glyph_Note * notes = a->calloc_fn(a->ctx, gr.glyph_count ? gr.glyph_count : 1, sizeof *notes);
+  if (!notes) {
+    return GSHSCENE_ERR_OOM;
+  }
+  GSHGEOM_Path * owned = NULL;
+  GSHSCENE_Result gres = gshscene_glyph_run_centerline(item->resource, a, NULL, &owned, notes);
+  GSHSCENE_Result r = GSHSCENE_OK;
+  if (gres == GSHSCENE_OK) {
+    for (size_t i = 0; i < gr.glyph_count && r == GSHSCENE_OK; i++) {
+      if (notes[i].entry_class != 0 && notes[i].reason != 0) {
+        r = gshscene_job_report_glyph(run->job, (GSHSCENE_Entry_Class)notes[i].entry_class, (GSHSCENE_Reason)notes[i].reason,
+            chain, count, i);
+      }
+    }
+    if (r == GSHSCENE_OK) {
+      r = fill_path(run, item, chain, count, owned);
+    }
+    gshgeom_path_destroy(owned);
+  } else if (gres == GSHSCENE_ERR_OOM) {
+    r = GSHSCENE_ERR_OOM;
+  } else if (gres == GSHSCENE_ERR_LIMIT) {
+    r = refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+  } else {
+    r = refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);
+  }
+  a->free_fn(a->ctx, notes);
   return r;
 }
 

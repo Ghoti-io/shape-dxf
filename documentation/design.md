@@ -157,7 +157,14 @@ rational curves at 128 parameters, the one sampled case), non-neighboring edges 
 tolerances (a curve lies within one tolerance of its chord, so curves whose chords are that far apart cannot touch), and
 containment is decided on one vertex of the inner loop. A region that is valid but fails the test is refused, not
 approximated. Loops of one or two points, and loops whose points are all on one line (decided exactly), cover nothing and
-are not written. A plane has no boundary and a glyph run's region is a union of its glyphs', so both are refused `REGION`.
+are not written. A plane has no boundary and is refused `REGION`.
+
+**Glyph runs.** A fill of a glyph run, from outlines or from a bound face whose font the caps accept (`GLYPHS_FROM_FONT`), is
+one region: its glyphs' outlines placed in the run's model space as one path, which is then filled exactly as a path is,
+under the fill's rule and map. Glyphs that overlap each other do not form simple loops, and the certification refuses the
+fill `REGION` like any other region it cannot prove; a glyph the face cannot give is left out and reported as a refused
+`GLYPH_UNAVAILABLE` entry for that glyph, the rest of the run drawn. A stroke of a glyph run is still refused by the planning
+pass (`STROKE_CENTERLINE`): the caps do not claim `STROKE_RUNS`.
 
 The boundary path of each loop keeps the segments exactly: a loop of lines and circular arcs is a polyline path (vertices
 and bulges, an arc past a half turn split at its middle); any other loop is an edge path of line, circular arc, elliptical
