@@ -223,3 +223,27 @@ exactly those 33, generated from ezdxf's table by `tools/gen-aci.py`, and the si
 Not checked: AutoCAD, whose corner and width rules are what the polyline's miter claim rests on. The claim is limited to
 the range where the two readers' constructions and the format's documented behavior agree (the corner tests above), and
 the first reader that has AutoCAD's own rendering available should be run over the fixtures before the claim widens.
+
+## Fuzzing and coverage
+
+`tests/fuzz/fuzz_dxf.c` is one fuzz target for the whole render: bytes choose the sink's configuration (color mode, a byte
+limit that may be tiny, a tolerance), the target's unit and map, strict or not, which write of the stream fails and which
+allocation fails, and then build a list of up to sixteen items (fills and strokes of paths with lines, quadratics, cubics,
+bulge arcs, closes and several subpaths; every join, cap, alignment, dashes, linetypes with text, width profiles; hatch
+fills; groups of every opacity and clips; maps that mirror, turn, scale or are singular). After the render the target
+checks that the result is one a stream target may return, that what was written is a complete, well-formed document (an
+even number of lines, an integer code on every other line, sections in order, `EOF` last, every handle unique, only
+polylines and hatches as entities), that the same render again writes the same bytes, and that nothing leaks.
+
+`make fuzz-replay` (part of `make test`) feeds every file of `tests/fuzz/corpus/dxf/` once through that entry point in the
+ordinary build, and fails on no input and on a corpus that never reaches an outcome it names (a strict refusal, the byte
+limit, a failed write, a failed allocation, a polyline, a hatch, a linetype with text). `tools/gen-fuzz-corpus.py` writes
+the corpus deterministically and `make check-fuzz-corpus` fails if the committed files differ. `make fuzz` builds the
+libFuzzer target with AddressSanitizer and UndefinedBehaviorSanitizer (it needs clang) and runs it for `FUZZ_TIME` seconds.
+
+The first runs found two defects in the writer, both now tests: an arc under a singular map (an arc cannot state a segment;
+its image is now built from the arc's curve pieces) and a drawing verb after a close (the model path begins a new subpath at
+the closed one's start; the writer called that an internal error), and one undefined behavior a sanitizer saw (an offset from
+a null segment array for a path of one move).
+
+`make coverage` builds instrumented, runs the unit tests and reports line coverage per source file.

@@ -245,7 +245,7 @@ TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cfla
 # check-symbols is right to reject in a shipping library.
 PLANT_JOBS ?= 4
 
-TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-planted check-oracle run-examples
+TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-planted check-oracle check-fuzz-corpus fuzz-replay run-examples
 
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
@@ -370,6 +370,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(LDFLAGS) $(SELF_LIBRARY) $(DEP_LIBS)
 
 .PHONY: clean cloc docs docs-pdf examples coverage check-symbols check-stamps check-aliasing
+.PHONY: check-fuzz-corpus fuzz-replay fuzz fuzz-clean
 .PHONY: run-examples
 .PHONY: check-fp-contract check-edges check-libm check-no-x87 check-gates libver-gen
 .PHONY: check-planted check-oracle test-tsan
@@ -803,6 +804,46 @@ coverage: ## Build instrumented, run the tests, and report line coverage
 		printf 'coverage: the instrumented test run failed; no report\n' >&2; \
 	fi; \
 	exit $$status
+
+####################################################################
+# Fuzzing
+####################################################################
+
+# One target, fuzz_dxf: a render to DXF driven by bytes (tests/fuzz/fuzz_dxf.c).  Its corpus is committed and replayed once in an
+# ordinary build, with no libFuzzer and no clang, as part of `make test`; the replay fails on no input and on a corpus that misses
+# an outcome the target lists.  `make fuzz` runs libFuzzer over the same corpus and needs clang.
+FUZZ_INPUTS = $(shell find tests/fuzz/corpus/dxf -type f 2>/dev/null | sort)
+REPLAY := $(APP_DIR)/fuzz/replay_dxf$(EXE_EXTENSION)
+
+$(REPLAY): tests/fuzz/fuzz_dxf.c tests/fuzz/replay_main.c $(APP_DIR)/$(STATIC_TARGET) \
+		$(FLAGS_STAMP) | $(APP_DIR)/$(TARGET) $(LIBVER_GEN)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDE) -o $@ tests/fuzz/fuzz_dxf.c tests/fuzz/replay_main.c $(LDFLAGS) $(SELF_LIBRARY) $(DEP_LIBS)
+
+check-fuzz-corpus: ## Fail if the committed fuzz corpus is not what the generator writes
+	@python3 tools/gen-fuzz-corpus.py --check
+
+fuzz-replay: $(REPLAY) ## Feed every corpus file once through the fuzz entry point
+	@if [ -z "$(strip $(FUZZ_INPUTS))" ]; then printf 'fuzz-replay: the corpus is empty; this measures nothing\n' >&2; exit 1; fi
+	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(REPLAY) $(FUZZ_INPUTS)
+
+# libFuzzer needs clang.  The set below names -ffp-contract=off, which check-fp-contract reads.  The whole library is compiled
+# into the fuzzer, instrumented.
+FUZZ_CC ?= clang
+FUZZ_TIME ?= 60
+FUZZ_CFLAGS := -std=c17 -O1 -g -ffp-contract=off $(ARCH_FP_FLAGS) -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -DGSHDXF_BUILD
+FUZZ_CXXFLAGS := -std=c++20 -O1 -g -ffp-contract=off $(ARCH_FP_FLAGS)
+
+fuzz: | $(LIBVER_GEN) ## Build the libFuzzer target and run it for FUZZ_TIME seconds from its committed corpus
+	@if ! command -v $(FUZZ_CC) >/dev/null 2>&1; then \
+		printf 'fuzz: needs %s (libFuzzer); `make fuzz-replay` runs the committed corpus without it\n' "$(FUZZ_CC)" >&2; exit 1; \
+	fi
+	@mkdir -p $(BUILD_DIR)/fuzz $(BUILD_DIR)/fuzz-corpus-dxf
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(INCLUDE) -o $(BUILD_DIR)/fuzz/fuzz_dxf tests/fuzz/fuzz_dxf.c $(SOURCES) $(LDFLAGS) $(DEP_LIBS)
+	LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(BUILD_DIR)/fuzz/fuzz_dxf -max_total_time=$(FUZZ_TIME) $(BUILD_DIR)/fuzz-corpus-dxf tests/fuzz/corpus/dxf
+
+fuzz-clean: ## Remove the fuzz build
+	-@rm -rf $(BUILD_DIR)/fuzz
 
 clean: ## Remove the build directories
 	-@rm -rf ./build
