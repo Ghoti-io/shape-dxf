@@ -1,0 +1,100 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Shape DXF.
+ *
+ * Ghoti.io Shape DXF is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * Ghoti.io Shape DXF is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public
+ * License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ *
+ * The determinism golden (S12): one scene of every native shape, rendered, and the hash of its bytes pinned.  The bytes
+ * depend on the list, the target and the request only: not on the allocator, the thread or the locale.  A change to the
+ * text this sink writes is a change to this number, made on purpose, with the new document read by an independent reader
+ * (make check-oracle) before the number moves.
+ */
+
+#include "../dxf_helpers.h"
+
+#include <thread>
+
+using namespace dxf;
+
+namespace {
+
+/** The scene (six strokes): a line, an elbow with a layer and a color, a closed rectangle, a taper, a swell, a tangent arc, a translucent stroke. */
+void build(Scene & scene) {
+  scene.stroke(scene.polyline({P(0, 0), P(10, 0)}), scene.style(2.0), Scene::solid(1, 0, 0));
+  scene.stroke(scene.polyline({P(0, 3), P(10, 3), P(10, 13)}), scene.style(1.5), Scene::solid(0.2, 0.4, 0.6), nullptr, 4);
+  scene.stroke(scene.polyline({P(0, 20), P(12, 20), P(12, 26), P(0, 26)}, true), scene.style(1.0), Scene::solid(0, 0, 0));
+  const GSHSCENE_Resource * taper = scene.profile({{0.0, 1.0}, {10.0, 0.4}, {17.0, 1.6}});
+  scene.stroke(scene.polyline({P(0, 30), P(10, 30), P(17, 37)}),
+      scene.style(2.0, [&](GSHSCENE_Stroke_Style & s) { s.width_profile = taper; }), Scene::solid(0, 0.5, 0), nullptr, 4);
+  const GSHSCENE_Resource * swell = scene.profile({{0.0, 0.5}, {4.0, 2.0}, {12.0, 2.0}, {16.0, 0.5}});
+  scene.stroke(scene.polyline({P(0, 40), P(8, 40), P(8, 48)}),
+      scene.style(1.0, [&](GSHSCENE_Stroke_Style & s) { s.width_profile = swell; }), Scene::solid(0, 0, 1, 0.5));
+  scene.stroke(scene.path([](GSHGEOM_Path * p) {
+    gshgeom_path_move_to(p, P(0, 55));
+    gshgeom_path_line_to(p, P(6, 55));
+    gshgeom_path_arc_center_to(p, P(6, 58), 3.0, 3.0, 0.0, GSHGEOM_ANGLE_DEGREES, 270.0, 180.0, nullptr);
+    gshgeom_path_line_to(p, P(0, 61));
+  }), scene.style(1.2), Scene::solid(1, 1, 0));
+}
+
+} // namespace
+
+TEST(Golden, TheSceneIsWrittenTheSameWhateverTheRunAndTheThread) {
+  Scene scene;
+  build(scene);
+  scene.close();
+  Result a;
+  render(scene, a);
+  ASSERT_EQ(a.result, GSHSCENE_OK);
+  ASSERT_TRUE(a.hash_ok);
+  Result b;
+  render(scene, b);
+  EXPECT_EQ(a.bytes, b.bytes);
+  Result c;
+  std::thread t([&] { render(scene, c); });
+  t.join();
+  EXPECT_EQ(a.bytes, c.bytes);
+  std::vector<Tag> tags;
+  ASSERT_TRUE(parse(a.bytes, tags));
+  EXPECT_EQ(entities(tags).size(), 6u);
+  // `make check-oracle` reads this very document with the independent readers.
+  if (const char * dir = std::getenv("GSHDXF_GOLDEN_DIR")) {
+    std::string base = std::string(dir) + "/golden";
+    FILE * f = std::fopen((base + ".dxf").c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    std::fwrite(a.bytes.data(), 1, a.bytes.size(), f);
+    std::fclose(f);
+    f = std::fopen((base + ".expect.json").c_str(), "wb");
+    ASSERT_NE(f, nullptr);
+    std::fputs("{\"insunits\": 4, \"entities\": [", f);
+    for (int i = 0; i < 6; i++) {
+      std::fputs(i ? ", {\"type\": \"LWPOLYLINE\"}" : "{\"type\": \"LWPOLYLINE\"}", f);
+    }
+    std::fputs("]}\n", f);
+    std::fclose(f);
+  }
+  // The pinned hash: FNV-1a 64 of the document.
+  EXPECT_EQ(a.hash, UINT64_C(0x5049bfe2ebe8f8bc)) << "hash " << std::hex << a.hash;
+}
+
+int main(int argc, char ** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

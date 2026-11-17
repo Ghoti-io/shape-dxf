@@ -19,7 +19,8 @@ must pass on it, which is what makes a failure mean the defect and not the
 build.
 
 A plant is {"id", "file", "find", "replace", "tests"}: ``file`` is under src/,
-``tests`` the test programs (by name, e.g. testDocument) that must fail.  Ids by
+``tests`` the test programs (by name, e.g. testDocument) that must fail.  A plant whose change cannot be seen from outside
+has an ``equivalent`` field saying why; it is built and must pass (it is stale, and fails, if a test now catches it).  Ids by
 file prefix:
 
   txt-   src/dxf/text.c   the number spelling, the tags, the buffer
@@ -127,7 +128,8 @@ def plant_one(plant):
     with open(src, "w") as f:
         f.write(planted)
     obj = os.path.join(d, os.path.basename(plant["file"])[:-2] + ".o")
-    cc = CC + CFLAGS + ["-I", os.path.dirname(src_path), "-c", src, "-o", obj]
+    # A plant may leave a variable or a parameter unused: that is a warning to the plant, not a reason it is not built.
+    cc = CC + CFLAGS + ["-Wno-error", "-I", os.path.dirname(src_path), "-c", src, "-o", obj]
     r = run(cc)
     if r.returncode != 0:
         return pid, "no-compile", r.stdout[-600:]
@@ -138,8 +140,12 @@ def plant_one(plant):
     broken = [t for t, (s, _) in res.items() if s == "link-error"]
     if broken:
         return pid, "link-error", res[broken[0]][1][-600:]
+    if failed and plant.get("equivalent"):
+        return pid, "STALE-EQUIVALENT", "listed as equivalent (%s) but %s failed" % (plant["equivalent"], ",".join(failed))
     if failed:
         return pid, "caught", ",".join(failed)
+    if plant.get("equivalent"):
+        return pid, "equivalent", plant["equivalent"]
     return pid, "SURVIVED", "no test of %s failed on the planted build" % ",".join(plant["tests"])
 
 
@@ -164,6 +170,8 @@ def main():
         for pid, verdict, detail in ex.map(plant_one, plants):
             if verdict == "caught":
                 print("  caught   %-40s by %s" % (pid, detail))
+            elif verdict == "equivalent":
+                print("  equivalent %-38s %s" % (pid, detail))
             else:
                 status = 1
                 print("  %-8s %-40s %s" % (verdict.upper(), pid, detail))

@@ -131,4 +131,106 @@ GSHSCENE_Result gshdxf_doc_write(const Gshdxf_Doc * doc, const Gshdxf_Buf * enti
 /** FNV-1a 64 of @p bytes continued from @p hash (start from 0xcbf29ce484222325). */
 uint64_t gshdxf_fnv(uint64_t hash, const void * bytes, size_t count);
 
+/* --- a render -------------------------------------------------------------------------------- */
+
+typedef struct Gshdxf_Sink {
+  GSHSCENE_Allocator alloc;
+  GSHDXF_Config config;
+  GSHSCENE_Sink * sink;
+} Gshdxf_Sink;
+
+/** One render: the walk's state and the document being built. */
+typedef struct Gshdxf_Run {
+  Gshdxf_Sink * sink;
+  GSHSCENE_Job * job;
+  GSHSCENE_Expansion walk;
+  void * walk_memory;
+  GSHGEOM_Map * maps;     ///< The instances' maps, root to leaf, then the item's: `walk.capacity + 1`.
+  Gshdxf_Buf body;        ///< The ENTITIES section's records.
+  uint64_t next_handle;
+  int32_t * layers;       ///< The item layers used, ascending, without 0 (written as "L<n>").
+  size_t layer_count;
+  size_t layer_capacity;
+  int extents_empty;
+  double min[2];
+  double max[2];
+  /* What a refusal skips (S6): a refused push its whole block, a refused instance its picture. */
+  size_t skip_level;
+  size_t skip_depth;
+  int skip_instance;
+  size_t * stop;          ///< The chain a strict stop names.
+  size_t stop_count;
+  size_t processed;
+  size_t done;
+  size_t groups_open;
+  GSHGEOM_Map target_map; ///< The target's map followed by the y flip: model space to DXF space.
+  double opacity;         ///< The opacity of the group in force (1: groups below 1 are refused).
+} Gshdxf_Run;
+
+/** Take the next entity handle. */
+uint64_t gshdxf_run_handle(Gshdxf_Run * run);
+/** Note that an item is on @p layer (it gets a layer record).  ::GSHSCENE_ERR_OOM on failure. */
+GSHSCENE_Result gshdxf_run_layer(Gshdxf_Run * run, int32_t layer);
+/** Grow the extents by a point of DXF space. */
+void gshdxf_run_extend(Gshdxf_Run * run, double x, double y);
+
+/* --- color ------------------------------------------------------------------------------------ */
+
+/** A color as the file states it. */
+typedef struct Gshdxf_Color {
+  uint8_t r, g, b;
+  uint8_t alpha;      ///< 0 to 255; 255 is opaque and writes no transparency.
+  unsigned aci;       ///< The ACI index to write (1 to 255), or 0 for true color.
+} Gshdxf_Color;
+
+/**
+ * The color of @p paint (solid, foreground or palette) against @p list's foreground and palette, in sRGB, with @p opacity
+ * (a group's, in [0, 1]) multiplying its alpha.
+ * @return ::GSHSCENE_OK; ::GSHSCENE_ERR_REFUSED (a palette entry that is missing); ::GSHSCENE_ERR_INVALID.
+ */
+GSHSCENE_Result gshdxf_color_resolve(const GSHSCENE_Paint * paint, const GSHSCENE_List * list,
+    const GSHSCENE_Color_Space * target_space, double opacity, uint32_t color_mode, Gshdxf_Color * out);
+
+/* --- entities --------------------------------------------------------------------------------- */
+
+/** One vertex of a polyline. */
+typedef struct Gshdxf_Vertex {
+  double x, y;
+  double start_width;  ///< Used when the polyline has per-vertex widths.
+  double end_width;
+  double bulge;
+} Gshdxf_Vertex;
+
+/**
+ * Write an LWPOLYLINE.  With @p per_vertex_widths the vertices' widths are written (groups 40 and 41); else @p const_width is
+ * (group 43) when it is not 0.
+ */
+void gshdxf_ent_lwpolyline(Gshdxf_Run * run, int32_t layer, const Gshdxf_Color * color, const Gshdxf_Vertex * v,
+    size_t count, int closed, int per_vertex_widths, double const_width);
+
+/* --- strokes ---------------------------------------------------------------------------------- */
+
+/** What ::gshdxf_stroke_native decided. */
+typedef enum Gshdxf_Native {
+  GSHDXF_NATIVE_DRAWN = 0,    ///< Written as polylines.
+  GSHDXF_NATIVE_IMPOSSIBLE = 1 ///< Not expressible as a polyline exactly: nothing was written.
+} Gshdxf_Native;
+
+/**
+ * The corner rule of a native stroke (design.md): a vertex between two lines is written as a polyline corner only when
+ * its miter ratio is within the style's limit and within this one, `1 / sin(22.5 degrees)`.
+ */
+#define GSHDXF_NATIVE_MITER_RATIO_MAX 2.6131259297527532
+
+/**
+ * Write a stroke as LWPOLYLINEs when a DXF polyline states it exactly: a centerline of lines and circular arcs, a miter join
+ * within the limits above, butt caps, a width (a constant or a profile of line segments without jumps or zeros) in a
+ * similarity's scale; tangent joins at arcs.
+ *
+ * @param composed The composed map to DXF space (a similarity, which the caps' feature test has established).
+ * @return ::GSHSCENE_OK with @p native set; ::GSHSCENE_ERR_OOM; ::GSHSCENE_ERR_LIMIT (a coordinate that is not a finite number).
+ */
+GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * item, const GSHGEOM_Map * composed,
+    const Gshdxf_Color * color, Gshdxf_Native * native);
+
 #endif // GHOTI_IO_GSHDXF_INTERNAL_H

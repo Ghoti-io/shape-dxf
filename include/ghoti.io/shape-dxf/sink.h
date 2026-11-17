@@ -66,7 +66,7 @@ extern "C" {
 
 /** @brief How a solid color is written.  The values are pinned. */
 typedef enum GSHDXF_Color_Mode {
-  /** The color's ACI index (group 62) when it is exactly one of the 255 indexed colors, and true color (group 420) otherwise. */
+  /** The color's ACI index (group 62) when it is exactly one of the indices every reader draws alike, and true color (group 420) otherwise. */
   GSHDXF_COLOR_ACI_WHEN_EXACT = 0,
   /** Always true color (group 420); never an index. */
   GSHDXF_COLOR_TRUE = 1,
@@ -119,7 +119,12 @@ GSHDXF_API GSHDXF_Result gshdxf_sink_create(const GSHSCENE_Allocator * alloc, co
  */
 GSHDXF_API GSHDXF_Result gshdxf_sink_output_hash(const GSHSCENE_Job * job, uint64_t * out);
 
-/** @brief The ACI index (1 to 255) whose color is exactly (@p r, @p g, @p b), or 0 when there is none. */
+/**
+ * @brief The ACI index whose color every reader draws as exactly (@p r, @p g, @p b), or 0 when there is none.
+ *
+ * Only the 33 indices on which two independent readers draw the same color (documentation/design.md); the others are the
+ * reader's own palette, so a color is written as true color instead.  Index 7 is black or white by background and is never given.
+ */
 GSHDXF_API unsigned gshdxf_aci_exact(uint8_t r, uint8_t g, uint8_t b);
 
 #ifdef __cplusplus

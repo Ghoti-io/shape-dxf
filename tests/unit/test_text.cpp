@@ -192,12 +192,20 @@ TEST(Text, TheFnvIsFnv1a64) {
   EXPECT_EQ(gshdxf_fnv(0xcbf29ce484222325ull, "foobar", 6), 0x85944171f73967e8ull);
 }
 
-TEST(Text, AciExactFindsTheLowestIndex) {
+TEST(Text, AciIsOnlyTheIndicesEveryReaderDrawsAlike) {
   EXPECT_EQ(gshdxf_aci_exact(255, 0, 0), 1u);
   EXPECT_EQ(gshdxf_aci_exact(255, 255, 0), 2u);
   EXPECT_EQ(gshdxf_aci_exact(0, 255, 0), 3u);
-  EXPECT_EQ(gshdxf_aci_exact(255, 255, 255), 7u);
+  EXPECT_EQ(gshdxf_aci_exact(0, 255, 255), 4u);
+  EXPECT_EQ(gshdxf_aci_exact(0, 0, 255), 5u);
+  EXPECT_EQ(gshdxf_aci_exact(255, 0, 255), 6u);
   EXPECT_EQ(gshdxf_aci_exact(0x80, 0x80, 0x80), 8u);
+  EXPECT_EQ(gshdxf_aci_exact(0xC0, 0xC0, 0xC0), 9u);
+  // 7 is black or white by the reader's background, and index 10 and up are the reader's palette: true color.
+  EXPECT_EQ(gshdxf_aci_exact(0, 0, 0), 0u);
+  EXPECT_EQ(gshdxf_aci_exact(0xA5, 0, 0), 0u) << "ACI 12 is 165,0,0 in one palette and 204,0,0 in another";
+  EXPECT_EQ(gshdxf_aci_exact(255, 0, 0), 1u) << "ACI 10 is the same red, and 1 is the index a person means";
+  EXPECT_EQ(gshdxf_aci_exact(0x00, 0xFF, 0x7F), 110u) << "a full-saturation hue every reader draws alike";
   EXPECT_EQ(gshdxf_aci_exact(1, 2, 3), 0u);
 }
 

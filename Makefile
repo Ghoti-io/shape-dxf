@@ -476,10 +476,12 @@ $(ORACLE_FIXTURES): tools/oracle-fixtures.c $(APP_DIR)/$(STATIC_TARGET) $(FLAGS_
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(LDFLAGS) $(SELF_LIBRARY) $(DEP_LIBS)
 
-check-oracle: $(ORACLE_FIXTURES) ## Read the sink's output with ezdxf and compare it with the scenes
+check-oracle: $(ORACLE_FIXTURES) $(APP_DIR)/testGolden ## Read the sink's output with ezdxf and compare it with the scenes
 	@rm -rf $(BUILD_DIR)/oracle && mkdir -p $(BUILD_DIR)/oracle
 	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(ORACLE_FIXTURES) $(BUILD_DIR)/oracle
+	@GSHDXF_GOLDEN_DIR=$(BUILD_DIR)/oracle LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testGolden --gtest_brief=1
 	@$(PYTHON) tools/oracle-ezdxf.py $(BUILD_DIR)/oracle
+	@$(PYTHON) tools/oracle-libreoffice.py $(BUILD_DIR)/oracle
 	@tools/check-oracle-fails.sh "$(PYTHON)" $(BUILD_DIR)/oracle
 
 check-gates: ## Prove each gate fails on its planted violation and passes its control

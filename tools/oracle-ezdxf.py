@@ -27,11 +27,28 @@ import sys
 
 try:
     import ezdxf
+    from ezdxf.render.trace import TraceBuilder
 except ImportError:
     if os.environ.get("GSHDXF_ORACLE_REQUIRED") == "1":
         sys.exit("oracle-ezdxf: ezdxf is not installed and GSHDXF_ORACLE_REQUIRED=1")
     print("oracle-ezdxf: SKIPPED (ezdxf is not installed; this check measured nothing)")
     sys.exit(0)
+
+
+def inside_polygon(face, x, y):
+    """Even-odd point in a polygon given as a sequence of (x, y)."""
+    inside = False
+    n = len(face)
+    for i in range(n):
+        x0, y0 = face[i]
+        x1, y1 = face[(i + 1) % n]
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            inside = not inside
+    return inside
+
+
+def covered(faces, x, y):
+    return any(inside_polygon(f, x, y) for f in faces)
 
 
 def check(path, expect):
@@ -47,6 +64,21 @@ def check(path, expect):
         problems.append("duplicate entity handles")
     if "insunits" in expect and doc.header.get("$INSUNITS") != expect["insunits"]:
         problems.append("$INSUNITS %r, expected %r" % (doc.header.get("$INSUNITS"), expect["insunits"]))
+    # The region the polylines draw, by the reader's own construction of their faces (miters, per-vertex widths, bulges),
+    # against the probes the exact expansion of the scene's stroke gave.
+    probes = expect.get("probes", [])
+    if probes:
+        faces = []
+        for e in doc.modelspace():
+            if e.dxftype() == "LWPOLYLINE":
+                for face in TraceBuilder.from_polyline(e, segments=128).faces():
+                    faces.append([(v.x, v.y) for v in face])
+        bad = [(x, y, want) for x, y, want in probes if covered(faces, x, y) != bool(want)]
+        if bad:
+            problems.append("%d of %d probes disagree with the reader's drawing, e.g. %s" % (len(bad), len(probes), bad[:3]))
+        inside = sum(1 for _, _, w in probes if w)
+        if inside == 0 or inside == len(probes):
+            problems.append("the probes are all one answer: they measure nothing")
     kinds = sorted(e.dxftype() for e in doc.modelspace())
     want = sorted(x["type"] for x in expect.get("entities", []))
     if kinds != want:

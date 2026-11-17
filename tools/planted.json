@@ -224,5 +224,538 @@
   "tests": [
    "testText"
   ]
+ },
+ {
+  "id": "str-tangent-tolerance-loose",
+  "file": "dxf/stroke.c",
+  "find": "#define TANGENT_TOLERANCE 0x1p-40",
+  "replace": "#define TANGENT_TOLERANCE 0.5",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-miter-bound-dropped",
+  "file": "dxf/stroke.c",
+  "find": "  double limit = miter_limit < GSHDXF_NATIVE_MITER_RATIO_MAX ? miter_limit : GSHDXF_NATIVE_MITER_RATIO_MAX;",
+  "replace": "  double limit = miter_limit;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-style-limit-dropped",
+  "file": "dxf/stroke.c",
+  "find": "  double limit = miter_limit < GSHDXF_NATIVE_MITER_RATIO_MAX ? miter_limit : GSHDXF_NATIVE_MITER_RATIO_MAX;",
+  "replace": "  double limit = GSHDXF_NATIVE_MITER_RATIO_MAX;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-miter-inequality",
+  "file": "dxf/stroke.c",
+  "find": "  return 1.0 + dot >= 2.0 / (limit * limit);",
+  "replace": "  return 1.0 + dot >= 1.0 / (limit * limit);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-arc-corner-without-tangent",
+  "file": "dxf/stroke.c",
+  "find": "    return dot > 0.0 && (cross < 0 ? -cross : cross) <= TANGENT_TOLERANCE;",
+  "replace": "    return dot > 0.0;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-arc-tangent-sign",
+  "file": "dxf/stroke.c",
+  "find": "  if (a->sweep < 0.0) {\n    dx = -dx;\n    dy = -dy;\n  }\n  return unit_dir(dx, dy, out);",
+  "replace": "  return unit_dir(dx, dy, out);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-arc-end-tangent",
+  "file": "dxf/stroke.c",
+  "find": "  double t = a->t0 * k + (at_end ? a->sweep * k : 0.0);",
+  "replace": "  double t = a->t0 * k;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-curve-flattened-silently",
+  "file": "dxf/stroke.c",
+  "find": "    if (segs[i].kind == GSHDXF_SEG_CURVE || (segs[i].kind == GSHDXF_SEG_ARC && !gshdxf_seg_circular(&segs[i]))) {",
+  "replace": "    if (segs[i].kind == GSHDXF_SEG_ARC && !gshdxf_seg_circular(&segs[i])) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-ellipse-as-circle",
+  "file": "dxf/stroke.c",
+  "find": "    if (segs[i].kind == GSHDXF_SEG_CURVE || (segs[i].kind == GSHDXF_SEG_ARC && !gshdxf_seg_circular(&segs[i]))) {",
+  "replace": "    if (segs[i].kind == GSHDXF_SEG_CURVE) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-open-turn-native",
+  "file": "dxf/stroke.c",
+  "find": "      if (!sub->closed && (sweep >= 2.0 * 3.14159265358979323846 || -sweep >= 2.0 * 3.14159265358979323846)) {",
+  "replace": "      if (0) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-profile-on-arc",
+  "file": "dxf/stroke.c",
+  "find": "  if (profile && has_arc) {",
+  "replace": "  if (0 && profile && has_arc) {",
+  "tests": [
+   "testStroke"
+  ],
+  "equivalent": "an arc with a profile has no widths at its vertices, so the zero-width rule refuses it too; the explicit rule is the intended one and the other is the safety net"
+ },
+ {
+  "id": "str-closed-profile-jump",
+  "file": "dxf/stroke.c",
+  "find": "    if (sub->closed && factor_at(stops, nstops, 0.0) != factor_at(stops, nstops, total)) {",
+  "replace": "    if (0) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-profile-jump-allowed",
+  "file": "dxf/stroke.c",
+  "find": "      if (stops[i].position == stops[i - 1].position && stops[i].factor != stops[i - 1].factor) {",
+  "replace": "      if (0) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-width-not-scaled",
+  "file": "dxf/stroke.c",
+  "find": "  double base = st->width * scale;",
+  "replace": "  double base = st->width;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-position-not-model-units",
+  "file": "dxf/stroke.c",
+  "find": "    double len = profile ? hypot2(s->a, s->b) / scale : 0.0;",
+  "replace": "    double len = profile ? hypot2(s->a, s->b) : 0.0;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-total-not-model-units",
+  "file": "dxf/stroke.c",
+  "find": "    total /= scale;",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-stop-vertex-dropped",
+  "file": "dxf/stroke.c",
+  "find": "          if (sp > p0 && sp < p1 && (k == 0 || stops[k - 1].position != sp)) {",
+  "replace": "          if (0) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-stop-closed-interval",
+  "file": "dxf/stroke.c",
+  "find": "          if (sp > p0 && sp < p1 && (k == 0 || stops[k - 1].position != sp)) {",
+  "replace": "          if (sp >= p0 && sp <= p1 && (k == 0 || stops[k - 1].position != sp)) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-stop-end-width",
+  "file": "dxf/stroke.c",
+  "find": "            out->v[out->count - 1].end_width = base * factor_at(stops, nstops, sp);\n",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-zero-width-segment",
+  "file": "dxf/stroke.c",
+  "find": "      if (!(v->start_width > 0.0) && !(v->end_width > 0.0)) {\n        return GSHSCENE_OK;\n      }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-factor-linear",
+  "file": "dxf/stroke.c",
+  "find": "      return stops[i - 1].factor + (stops[i].factor - stops[i - 1].factor) * ((pos - p0) / (p1 - p0));",
+  "replace": "      return stops[i].factor;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-factor-before-first",
+  "file": "dxf/stroke.c",
+  "find": "  if (pos <= stops[0].position) {\n    return stops[0].factor;\n  }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-bulge-split-threshold",
+  "file": "dxf/stroke.c",
+  "find": "      int split = sweep_signed > 3.14159265358979323846 || sweep_signed < -3.14159265358979323846;",
+  "replace": "      int split = 0;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-split-bulge-half",
+  "file": "dxf/stroke.c",
+  "find": "      v.bulge = gmath_tan((split ? sweep_signed / 2.0 : sweep_signed) / 4.0);",
+  "replace": "      v.bulge = gmath_tan(sweep_signed / 4.0);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-constant-width-folded",
+  "file": "dxf/stroke.c",
+  "find": "      if (same) {\n        per_vertex = 0;",
+  "replace": "      if (0) {\n        per_vertex = 0;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-extent-reach",
+  "file": "dxf/stroke.c",
+  "find": "    double reach = wmax / 2.0 * GSHDXF_NATIVE_MITER_RATIO_MAX;",
+  "replace": "    double reach = 0.0;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-point-subpath-refused",
+  "file": "dxf/stroke.c",
+  "find": "    if (ok == 2 || g.subs[si].count == 0) {\n      continue; /* a point: a butt cap draws nothing of it (SVG 2) */\n    }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-join-checked",
+  "file": "dxf/stroke.c",
+  "find": "  if (st.join != GSHSCENE_STROKE_JOIN_MITER || st.cap",
+  "replace": "  if (st.cap",
+  "tests": [
+   "testStroke"
+  ],
+  "equivalent": "a style with another join is refused by the plan before the sink sees it (the join is not in the caps' native set); the sink's own test is defense in depth"
+ },
+ {
+  "id": "str-closing-corner",
+  "file": "dxf/stroke.c",
+  "find": "  if (sub->closed && n >= 1 && !corner_ok(&segs[n - 1], &segs[0], st->miter_limit)) {",
+  "replace": "  if (0) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "str-closed-flag",
+  "file": "dxf/stroke.c",
+  "find": "    gshdxf_ent_lwpolyline(run, item->layer, color, piece.v, piece.count, g.subs[si].closed, per_vertex, constant);",
+  "replace": "    gshdxf_ent_lwpolyline(run, item->layer, color, piece.v, piece.count, 0, per_vertex, constant);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "geo-zero-close-kept",
+  "file": "dxf/geom.c",
+  "find": "      if (same_point(current, sub->start)) {\n        continue; /* the closing line has no length: the flag says it all */\n      }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "geo-cross-sign",
+  "file": "dxf/geom.c",
+  "find": "  *sweep = cross < 0.0 ? -s : s;",
+  "replace": "  *sweep = s;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "geo-degrees-factor",
+  "file": "dxf/geom.c",
+  "find": "      return PI / 180.0;",
+  "replace": "      return PI / 181.0;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "col-alpha-dropped",
+  "file": "dxf/color.c",
+  "find": "  out->alpha = byte_of(c.rgba[3] * opacity);",
+  "replace": "  out->alpha = 255;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "col-byte-truncates",
+  "file": "dxf/color.c",
+  "find": "  return (uint8_t)(v * 255.0 + 0.5);",
+  "replace": "  return (uint8_t)(v * 255.0);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "col-linear-decode",
+  "file": "dxf/color.c",
+  "find": "    default:\n      return x;\n  }\n}\n\nstatic double encode_srgb",
+  "replace": "    default:\n      return x * x;\n  }\n}\n\nstatic double encode_srgb",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "col-target-space",
+  "file": "dxf/color.c",
+  "find": "  const GSHSCENE_Color_Space * space = gshscene_color_space_is_target(&c.space) ? target_space : &c.space;",
+  "replace": "  const GSHSCENE_Color_Space * space = &c.space;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "col-aci-mode",
+  "file": "dxf/color.c",
+  "find": "  out->aci = color_mode == GSHDXF_COLOR_ACI_WHEN_EXACT ? gshdxf_aci_exact(out->r, out->g, out->b) : 0;",
+  "replace": "  out->aci = gshdxf_aci_exact(out->r, out->g, out->b);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "col-srgb-encode-knee",
+  "file": "dxf/color.c",
+  "find": "  return y <= SRGB_ENCODE_KNEE ? y * SRGB_SLOPE",
+  "replace": "  return y <= 0.5 ? y * SRGB_SLOPE",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-layer-dedupe",
+  "file": "dxf/entity.c",
+  "find": "    if (run->layers[i] == layer) {\n      return GSHSCENE_OK;\n    }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-extents-max",
+  "file": "dxf/entity.c",
+  "find": "  if (x > run->max[0]) {\n    run->max[0] = x;\n  }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-extents-min-y",
+  "file": "dxf/entity.c",
+  "find": "  if (y < run->min[1]) {\n    run->min[1] = y;\n  }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-transparency-flag",
+  "file": "dxf/entity.c",
+  "find": "    gshdxf_tag_int(b, 440, 0x02000000LL | color->alpha);",
+  "replace": "    gshdxf_tag_int(b, 440, color->alpha);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-owner",
+  "file": "dxf/entity.c",
+  "find": "  gshdxf_tag_hex(b, 330, GSHDXF_H_BLOCK_RECORD_MODEL);",
+  "replace": "  gshdxf_tag_hex(b, 330, GSHDXF_H_BLOCK_RECORD_PAPER);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-const-width-tag",
+  "file": "dxf/entity.c",
+  "find": "    gshdxf_tag_real(b, 43, const_width);",
+  "replace": "    gshdxf_tag_real(b, 40, const_width);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-bulge-zero-written",
+  "file": "dxf/entity.c",
+  "find": "  if (v[i].bulge != 0.0) {",
+  "replace": "  if (1) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "ent-widths-dropped",
+  "file": "dxf/entity.c",
+  "find": "      gshdxf_tag_real(b, 41, v[i].end_width);",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-flip",
+  "file": "dxf/sink.c",
+  "find": "    if (gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK || gshgeom_map_compose(&flip, &target, &run->target_map) != GSHGEOM_OK) {",
+  "replace": "    if (gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK || gshgeom_map_compose(&target, &flip, &run->target_map) != GSHGEOM_OK) {",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-notice-drawn",
+  "file": "dxf/sink.c",
+  "find": "  if (gshscene_stroke_notice(item, run->maps, count - 1, &run->job->target.map)) {\n    return GSHSCENE_OK; /* the plan wrote the notice: it draws nothing */\n  }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-opacity-unused",
+  "file": "dxf/sink.c",
+  "find": "      run->opacity, run->sink->config.color_mode, &color);",
+  "replace": "      0.5, run->sink->config.color_mode, &color);",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-native-claims-expand",
+  "file": "dxf/sink.c",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_STROKE_EXPAND;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-claims-dash",
+  "file": "dxf/sink.c",
+  "find": "      GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE;",
+  "replace": "      GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-claims-round-cap",
+  "file": "dxf/sink.c",
+  "find": "  out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |",
+  "replace": "  out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT | GSHSCENE_STROKE_NATIVE_CAP_ROUND |",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-no-profile-claim",
+  "file": "dxf/sink.c",
+  "find": "GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE;",
+  "replace": "GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL;",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-impossible-silent",
+  "file": "dxf/sink.c",
+  "find": "  if (native == GSHDXF_NATIVE_IMPOSSIBLE) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_STROKE_STYLE);\n  }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-limit-reason",
+  "file": "dxf/sink.c",
+  "find": "  if (r == GSHSCENE_ERR_LIMIT) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);\n  }",
+  "replace": "",
+  "tests": [
+   "testStroke"
+  ]
+ },
+ {
+  "id": "doc-fillmode",
+  "file": "dxf/doc.c",
+  "find": "  gshdxf_tag_str(b, 9, \"$FILLMODE\");\n  gshdxf_tag_int(b, 70, 1);",
+  "replace": "  gshdxf_tag_str(b, 9, \"$FILLMODE\");\n  gshdxf_tag_int(b, 70, 0);",
+  "tests": [
+   "testGolden"
+  ]
+ },
+ {
+  "id": "ent-handle-order",
+  "file": "dxf/entity.c",
+  "find": "  gshdxf_tag_hex(b, 5, gshdxf_run_handle(run));",
+  "replace": "  gshdxf_run_handle(run);\n  gshdxf_tag_hex(b, 5, gshdxf_run_handle(run));",
+  "tests": [
+   "testGolden"
+  ]
+ },
+ {
+  "id": "doc-layer-color",
+  "file": "dxf/doc.c",
+  "find": "  gshdxf_tag_int(b, 62, 7);\n  gshdxf_tag_str(b, 6, \"Continuous\");",
+  "replace": "  gshdxf_tag_int(b, 62, 8);\n  gshdxf_tag_str(b, 6, \"Continuous\");",
+  "tests": [
+   "testGolden"
+  ]
  }
 ]

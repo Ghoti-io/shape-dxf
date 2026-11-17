@@ -30,6 +30,9 @@
 #include "aci_table.h"
 #include "internal.h"
 
+#include "geom.h"
+
+#include <ghoti.io/shape-geometry/map.h>
 #include <ghoti.io/shape-scene/list.h>
 #include <ghoti.io/shape-scene/report.h>
 
@@ -37,38 +40,6 @@
 #include <string.h>
 
 #define NAME "dxf"
-
-typedef struct Dxf_Sink {
-  GSHSCENE_Allocator alloc;
-  GSHDXF_Config config;
-  GSHSCENE_Sink * sink;
-} Dxf_Sink;
-
-/** One render: the walk's state and the document being built. */
-typedef struct Dxf_Run {
-  Dxf_Sink * sink;
-  GSHSCENE_Job * job;
-  GSHSCENE_Expansion walk;
-  void * walk_memory;
-  GSHGEOM_Map * maps;     ///< The instances' maps, root to leaf, then the item's: `walk.capacity + 1`.
-  Gshdxf_Buf body;        ///< The ENTITIES section's records.
-  uint64_t next_handle;
-  int32_t * layers;       ///< The item layers used, in order of first use; sorted at the end.
-  size_t layer_count;
-  size_t layer_capacity;
-  int extents_empty;
-  double min[2];
-  double max[2];
-  /* What a refusal skips (S6): a refused push its whole block, a refused instance its picture. */
-  size_t skip_level;
-  size_t skip_depth;
-  int skip_instance;
-  size_t * stop;          ///< The chain a strict stop names.
-  size_t stop_count;
-  size_t processed;
-  size_t done;
-  size_t groups_open;
-} Dxf_Run;
 
 /* --- caps ---------------------------------------------------------------------------------- */
 
@@ -79,7 +50,11 @@ static GSHSCENE_Result op_caps(void * impl, const GSHSCENE_Target * target, GSHS
   }
   memset(out, 0, sizeof *out);
   out->item_kinds = (UINT32_C(1) << GSHSCENE_ITEM_GROUP_PUSH) | (UINT32_C(1) << GSHSCENE_ITEM_GROUP_POP) |
-      (UINT32_C(1) << GSHSCENE_ITEM_INSTANCE);
+      (UINT32_C(1) << GSHSCENE_ITEM_INSTANCE) | (UINT32_C(1) << GSHSCENE_ITEM_STROKE);
+  /* What a polyline states exactly (design.md, strokes): a miter join, a butt cap, a local width under a similarity, a
+   * width that varies along the line.  Everything else a stroke can ask for is not native. */
+  out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |
+      GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE;
   out->composites = UINT32_C(1) << GSHSCENE_COMPOSITE_SRC_OVER;
   out->flags = GSHSCENE_CAP_CAN_BLOCK;
   out->cancel_unit = GSHSCENE_CANCEL_BETWEEN_UNITS;
@@ -90,7 +65,7 @@ static GSHSCENE_Result op_caps(void * impl, const GSHSCENE_Target * target, GSHS
 
 /* --- skipping (S6) --------------------------------------------------------------------------- */
 
-static void skip_begin(Dxf_Run * run, const GSHSCENE_Item * item, size_t count) {
+static void skip_begin(Gshdxf_Run * run, const GSHSCENE_Item * item, size_t count) {
   int tiled = (item->kind == GSHSCENE_ITEM_FILL || item->kind == GSHSCENE_ITEM_STROKE) &&
       item->paint.kind == GSHSCENE_PAINT_PATTERN;
   if (item->kind == GSHSCENE_ITEM_CLIP_PUSH || item->kind == GSHSCENE_ITEM_GROUP_PUSH ||
@@ -102,7 +77,7 @@ static void skip_begin(Dxf_Run * run, const GSHSCENE_Item * item, size_t count) 
 }
 
 /** Whether the unit is inside what is being skipped (and step past it). */
-static int skip_step(Dxf_Run * run, const GSHSCENE_Item * item, size_t count) {
+static int skip_step(Gshdxf_Run * run, const GSHSCENE_Item * item, size_t count) {
   if (!run->skip_level) {
     return 0;
   }
@@ -129,7 +104,7 @@ static int skip_step(Dxf_Run * run, const GSHSCENE_Item * item, size_t count) {
  * A refusal only the sink can find (S6): the entry, and either a stop (strict) or the skip of the item's block.
  * @return ::GSHSCENE_OK to go on; ::GSHSCENE_ERR_REFUSED to stop the render here; an error of the report.
  */
-static GSHSCENE_Result refuse_here(Dxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count,
+static GSHSCENE_Result refuse_here(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count,
     GSHSCENE_Reason reason) {
   GSHSCENE_Result r = gshscene_job_report(run->job, GSHSCENE_ENTRY_REFUSED, reason, chain, count);
   if (r != GSHSCENE_OK) {
@@ -147,7 +122,7 @@ static GSHSCENE_Result refuse_here(Dxf_Run * run, const GSHSCENE_Item * item, co
 /* --- one unit ---------------------------------------------------------------------------------- */
 
 /** The maps of the instances that enclose the unit, root to leaf, in `maps[0 .. count - 2]`. */
-static int instance_maps(Dxf_Run * run, size_t count) {
+static int instance_maps(Gshdxf_Run * run, size_t count) {
   for (size_t i = 0; i + 1 < count; i++) {
     const GSHSCENE_Item * instance = NULL;
     if (gshscene_list_item(run->walk.lists[i], run->walk.chain[i], &instance) != GSHSCENE_OK) {
@@ -158,7 +133,49 @@ static int instance_maps(Dxf_Run * run, size_t count) {
   return 0;
 }
 
-static GSHSCENE_Result unit(Dxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
+/** The composed map of the unit: the instances', the item's, the target's with the y flip last (AD-24, S4). */
+static int unit_map(Gshdxf_Run * run, const GSHSCENE_Item * item, size_t count, GSHGEOM_Map * out) {
+  if (instance_maps(run, count)) {
+    return 1;
+  }
+  run->maps[count - 1] = item->map;
+  return gshgeom_map_compose_chain(run->maps, count, &run->target_map, out) != GSHGEOM_OK;
+}
+
+/** A stroke: written as polylines when they state it exactly, else refused (the exact expansion is the next story's). */
+static GSHSCENE_Result stroke_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
+  if (gshscene_stroke_notice(item, run->maps, count - 1, &run->job->target.map)) {
+    return GSHSCENE_OK; /* the plan wrote the notice: it draws nothing */
+  }
+  GSHGEOM_Map composed;
+  Gshdxf_Color color;
+  if (unit_map(run, item, count, &composed)) {
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+  }
+  GSHSCENE_Result r = gshdxf_color_resolve(&item->paint, run->job->request.list, &run->job->target_space,
+      run->opacity, run->sink->config.color_mode, &color);
+  if (r != GSHSCENE_OK) {
+    return r == GSHSCENE_ERR_OOM ? r : refuse_here(run, item, chain, count, GSHSCENE_REASON_PALETTE_ENTRY);
+  }
+  r = gshdxf_run_layer(run, item->layer);
+  if (r != GSHSCENE_OK) {
+    return r;
+  }
+  Gshdxf_Native native;
+  r = gshdxf_stroke_native(run, item, &composed, &color, &native);
+  if (r == GSHSCENE_ERR_LIMIT) {
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+  }
+  if (r != GSHSCENE_OK) {
+    return r;
+  }
+  if (native == GSHDXF_NATIVE_IMPOSSIBLE) {
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_STROKE_STYLE);
+  }
+  return GSHSCENE_OK;
+}
+
+static GSHSCENE_Result unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
   if (skip_step(run, item, count)) {
     return GSHSCENE_OK;
   }
@@ -190,6 +207,8 @@ static GSHSCENE_Result unit(Dxf_Run * run, const GSHSCENE_Item * item, const siz
       return GSHSCENE_OK;
     case GSHSCENE_ITEM_INSTANCE:
       return GSHSCENE_OK; /* the walk enters the picture; its items are composed through this map */
+    case GSHSCENE_ITEM_STROKE:
+      return stroke_unit(run, item, chain, count);
     default:
       return GSHSCENE_ERR_INTERNAL; /* a kind the caps do not claim reached the sink */
   }
@@ -203,7 +222,7 @@ static int cmp_layer(const void * a, const void * b) {
   return (x > y) - (x < y);
 }
 
-static void run_free(Dxf_Run * run) {
+static void run_free(Gshdxf_Run * run) {
   const GSHSCENE_Allocator * a = &run->sink->alloc;
   gshdxf_buf_free(&run->body);
   a->free_fn(a->ctx, run->layers);
@@ -214,11 +233,13 @@ static void run_free(Dxf_Run * run) {
 }
 
 /** Write the document and complete the job.  @p result is the walk's. */
-static void finish(Dxf_Run * run, GSHSCENE_Result result) {
+static void finish(Gshdxf_Run * run, GSHSCENE_Result result) {
   Gshdxf_Doc doc;
   memset(&doc, 0, sizeof doc);
   doc.unit = run->job->target.unit;
-  qsort(run->layers, run->layer_count, sizeof *run->layers, cmp_layer);
+  if (run->layer_count > 1) {
+    qsort(run->layers, run->layer_count, sizeof *run->layers, cmp_layer);
+  }
   doc.layers = run->layers;
   doc.layer_count = run->layer_count;
   doc.extents_empty = run->extents_empty;
@@ -248,10 +269,10 @@ static void finish(Dxf_Run * run, GSHSCENE_Result result) {
 }
 
 static GSHSCENE_Result op_begin(void * impl, GSHSCENE_Job * job) {
-  Dxf_Sink * ds = impl;
+  Gshdxf_Sink * ds = impl;
   const GSHSCENE_Render_Request * request = gshscene_job_request(job);
   const GSHSCENE_Allocator * a = &ds->alloc;
-  Dxf_Run * run = a->calloc_fn(a->ctx, 1, sizeof *run);
+  Gshdxf_Run * run = a->calloc_fn(a->ctx, 1, sizeof *run);
   if (!run) {
     return GSHSCENE_ERR_OOM;
   }
@@ -273,6 +294,18 @@ static GSHSCENE_Result op_begin(void * impl, GSHSCENE_Job * job) {
   if (!run->maps || !run->stop) {
     run_free(run);
     return GSHSCENE_ERR_OOM;
+  }
+  run->opacity = 1.0;
+  {
+    GSHGEOM_Map target = request->target->map;
+    GSHGEOM_Map flip;
+    if (target.dim == 0) {
+      gshgeom_map_identity(2, &target);
+    }
+    if (gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK || gshgeom_map_compose(&flip, &target, &run->target_map) != GSHGEOM_OK) {
+      run_free(run);
+      return GSHSCENE_ERR_INVALID;
+    }
   }
   gshscene_job_set_impl_state(job, run);
   const GSHSCENE_Item * item;
@@ -302,7 +335,7 @@ static GSHSCENE_Result op_begin(void * impl, GSHSCENE_Job * job) {
 }
 
 static void op_destroy(void * impl) {
-  Dxf_Sink * ds = impl;
+  Gshdxf_Sink * ds = impl;
   GSHSCENE_Allocator a = ds->alloc;
   a.free_fn(a.ctx, ds);
 }
@@ -337,7 +370,7 @@ GSHDXF_Result gshdxf_sink_create(const GSHSCENE_Allocator * alloc, const GSHSCEN
   if (!alloc) {
     alloc = gshscene_allocator_default();
   }
-  Dxf_Sink * ds = alloc->calloc_fn(alloc->ctx, 1, sizeof *ds);
+  Gshdxf_Sink * ds = alloc->calloc_fn(alloc->ctx, 1, sizeof *ds);
   if (!ds) {
     return GSHDXF_ERR_OOM;
   }
@@ -374,7 +407,7 @@ unsigned gshdxf_aci_exact(uint8_t r, uint8_t g, uint8_t b) {
   uint32_t rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
   for (unsigned i = 1; i < 256; i++) {
     if (gshdxf_aci_rgb[i] == rgb) {
-      return i; /* the lowest index: ACI 10 and 1 are both red, and 1 is the one a person means */
+      return i;
     }
   }
   return 0;

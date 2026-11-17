@@ -101,6 +101,62 @@ public:
     gshgeom_path_destroy(p);
     return r;
   }
+  /** A path from a callback that records its elements. */
+  template <class F> const GSHSCENE_Resource * path(F && build) {
+    GSHGEOM_Path * p = nullptr;
+    EXPECT_EQ(gshgeom_path_create(nullptr, nullptr, 2, &p), GSHGEOM_OK);
+    build(p);
+    const GSHSCENE_Resource * r = intern(p);
+    gshgeom_path_destroy(p);
+    return r;
+  }
+  /** A polyline through @p pts, closed or not. */
+  const GSHSCENE_Resource * polyline(std::vector<GSHGEOM_Point> pts, bool closed = false) {
+    return path([&](GSHGEOM_Path * p) {
+      gshgeom_path_move_to(p, pts[0]);
+      for (size_t i = 1; i < pts.size(); i++) {
+        gshgeom_path_line_to(p, pts[i]);
+      }
+      if (closed) {
+        gshgeom_path_close(p);
+      }
+    });
+  }
+  /** A stroke style of @p width with the default (miter, butt, centered) unless @p edit changes it. */
+  template <class F> const GSHSCENE_Resource * style(double width, F && edit) {
+    GSHSCENE_Stroke_Style st;
+    gshscene_stroke_style_init(&st);
+    st.width = width;
+    edit(st);
+    const GSHSCENE_Resource * r = nullptr;
+    EXPECT_EQ(gshscene_store_intern_stroke_style(store, &st, &r), GSHSCENE_OK);
+    held.push_back(r);
+    return r;
+  }
+  const GSHSCENE_Resource * style(double width) {
+    return style(width, [](GSHSCENE_Stroke_Style &) {});
+  }
+  /** A width profile of stops {position, factor}. */
+  const GSHSCENE_Resource * profile(std::vector<GSHSCENE_Width_Stop> stops) {
+    const GSHSCENE_Resource * r = nullptr;
+    EXPECT_EQ(gshscene_store_intern_width_profile(store, stops.data(), stops.size(), &r), GSHSCENE_OK);
+    held.push_back(r);
+    return r;
+  }
+  static GSHSCENE_Paint solid(double r, double g, double b, double a = 1.0) {
+    GSHSCENE_Paint p;
+    std::memset(&p, 0, sizeof p);
+    p.kind = GSHSCENE_PAINT_SOLID;
+    p.rgba[0] = r;
+    p.rgba[1] = g;
+    p.rgba[2] = b;
+    p.rgba[3] = a;
+    return p;
+  }
+  void stroke(const GSHSCENE_Resource * line, const GSHSCENE_Resource * st, const GSHSCENE_Paint & paint,
+      const GSHGEOM_Map * map = nullptr, int32_t layer = 0, double depth = 0.0) {
+    EXPECT_EQ(gshscene_list_stroke(list, line, st, map, &paint, layer, depth), GSHSCENE_OK);
+  }
   void close() {
     EXPECT_EQ(gshscene_list_close(list), GSHSCENE_OK);
   }
@@ -125,7 +181,7 @@ struct Result {
 
 /** Render @p scene's list to DXF with the sink @p config on a stream of @p unit; @p flags are the request's. */
 inline void render(Scene & scene, Result & out, uint32_t unit = GSHSCENE_UNIT_MILLIMETER, uint32_t flags = 0,
-    const GSHDXF_Config * config = nullptr, int fail_on = -1) {
+    const GSHDXF_Config * config = nullptr, int fail_on = -1, const GSHGEOM_Map * target_map = nullptr) {
   GSHSCENE_Sink * sink = nullptr;
   ASSERT_EQ(gshdxf_sink_create(nullptr, nullptr, config, &sink), GSHDXF_OK);
   Collector collector;
@@ -136,6 +192,9 @@ inline void render(Scene & scene, Result & out, uint32_t unit = GSHSCENE_UNIT_MI
   target.kind = GSHSCENE_TARGET_STREAM;
   target.surface = &writer;
   target.unit = unit;
+  if (target_map) {
+    target.map = *target_map;
+  }
   ASSERT_EQ(gshscene_report_create(nullptr, nullptr, &out.report), GSHSCENE_OK);
   GSHSCENE_Render_Request request;
   std::memset(&request, 0, sizeof request);
@@ -196,6 +255,55 @@ inline std::vector<std::string> entity_names(const std::vector<Tag> & tags) {
       } else {
         out.push_back(tags[i].second);
       }
+    }
+  }
+  return out;
+}
+
+/** One entity of the ENTITIES section: its type and its tags after the type. */
+struct Entity {
+  std::string type;
+  std::vector<Tag> tags;
+  /** The first value of @p code, or "<none>". */
+  std::string get(int code) const {
+    for (const Tag & t : tags) {
+      if (t.first == code) {
+        return t.second;
+      }
+    }
+    return "<none>";
+  }
+  /** Every value of @p code, in order. */
+  std::vector<std::string> all(int code) const {
+    std::vector<std::string> out;
+    for (const Tag & t : tags) {
+      if (t.first == code) {
+        out.push_back(t.second);
+      }
+    }
+    return out;
+  }
+  double real(int code, size_t nth = 0) const {
+    std::vector<std::string> v = all(code);
+    return nth < v.size() ? std::strtod(v[nth].c_str(), nullptr) : -1e300;
+  }
+};
+
+/** The entities of the ENTITIES section, in order. */
+inline std::vector<Entity> entities(const std::vector<Tag> & tags) {
+  std::vector<Entity> out;
+  bool in = false;
+  for (size_t i = 0; i < tags.size(); i++) {
+    if (tags[i].first == 2 && i > 0 && tags[i - 1] == Tag(0, "SECTION")) {
+      in = tags[i].second == "ENTITIES";
+    } else if (in && tags[i].first == 0) {
+      if (tags[i].second == "ENDSEC") {
+        in = false;
+      } else {
+        out.push_back(Entity{tags[i].second, {}});
+      }
+    } else if (in && !out.empty()) {
+      out.back().tags.push_back(tags[i]);
     }
   }
   return out;

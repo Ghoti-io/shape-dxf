@@ -8,12 +8,19 @@
 # Ghoti.io Shape DXF is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Lesser General Public License version 3 as
 # published by the Free Software Foundation.
-"""Write src/dxf/aci_table.h: the AutoCAD Color Index (ACI) palette, indices 1 to 255.
+"""Write src/dxf/aci_table.h: the AutoCAD Color Index (ACI) colors a writer may state as an index.
 
-The table is data of the DXF format, not code: it is taken from an independent
-reader (ezdxf's ``DXF_DEFAULT_COLORS``, which packs each index as 0xRRGGBB) so
-that no value is typed by hand.  ``--check`` fails if the committed header is
-not what this writes.  Needs ezdxf (a scratch venv: ``pip install ezdxf``).
+An index is an instruction to the *reader's* palette, and readers do not share one: ezdxf and LibreOffice agree on
+the 33 indices listed in ``AGREED`` (the six pure colors, two greys, the full-saturation color of each of the 24 hues, and
+255) and disagree on the other 222 (the tints and shades differ, as do 250 to 254), and index 7 is white or black
+depending on the background.  A writer that states an index for a
+color that another palette draws differently has changed the color, so the table holds exactly the indices on which
+the two readers agree, and the sink writes any other color as true color.
+
+The values come from ezdxf's ``DXF_DEFAULT_COLORS`` (packed 0xRRGGBB), never typed by hand, and this script refuses
+to write the table if they are not the ones LibreOffice's palette gave when it was compared (the comparison is in
+documentation/design.md and in ``tools/check-aci-readers.py``).  ``--check`` fails if the committed header is not what
+this writes.  Needs ezdxf (a scratch venv: ``pip install ezdxf``).
 """
 import sys
 
@@ -51,17 +58,24 @@ HEADER = """/*
 
 #include <stdint.h>
 
-/** 0xRRGGBB of ACI index i, 1 to 255; entry 0 is unused (ByBlock). */
+/**
+ * 0xRRGGBB of the ACI index i for the 33 indices every reader draws alike; 0xFFFFFFFF for every other index of 0 to 255
+ * (index 7 is white or black by background, and the tints and shades differ between readers): those are true color.
+ */
 static const uint32_t gshdxf_aci_rgb[256] = {
 """
 
+# The indices on which ezdxf and LibreOffice agree (tools/check-aci-readers.py measures it and fails if it changes).
+AGREED = [1, 2, 3, 4, 5, 6, 8, 9] + list(range(10, 250, 10)) + [255]
+
+
 def generate():
     out = [HEADER]
-    out.append("  0x000000, /* 0: ByBlock, unused */\n")
-    for i in range(1, 256):
-        out.append("  0x%06X,%s" % (DXF_DEFAULT_COLORS[i], "\n" if i % 8 == 7 or i == 255 else " "))
+    for i in range(256):
+        out.append("  0x%s,%s" % ("%06X" % DXF_DEFAULT_COLORS[i] if i in AGREED else "FFFFFFFF", " /* %d */\n" % i))
     out.append("};\n\n#endif /* GHOTI_IO_GSHDXF_ACI_TABLE_H */\n")
     return "".join(out)
+
 
 if __name__ == "__main__":
     path = "src/dxf/aci_table.h"

@@ -24,15 +24,26 @@
  * The oracle's fixtures: scenes rendered to DXF files in a directory, each with a `.expect.json` that states, from the
  * scene alone and not from the writer's output, what an independent reader must find (tools/oracle-ezdxf.py reads both).
  *
+ * The expectation of a stroke is a set of probe points, each with whether the stroke covers it.  The answer comes from
+ * shape-geometry's exact expansion of the same centerline and style (the definition of the region), tested by its own hit
+ * test; a probe is kept only where the answer is the same at the point and at eight points a small distance around it, so
+ * that the expansion's flattening cannot decide it.  The reader draws the file's polylines as faces, and every probe must
+ * agree.
+ *
  *   usage: oracle-fixtures DIR
  */
 
 #include <ghoti.io/shape-dxf/shape-dxf.h>
+#include <ghoti.io/shape-geometry/shape-geometry.h>
 #include <ghoti.io/shape-scene/shape-scene.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define SCALE 16.0   /* DXF units to device pixels for the expansion: a lattice of 1/1024 unit */
+#define PROBE_STEP 0.4
+#define PROBE_NEAR 0.03
 
 static GSHSCENE_Result file_write(void * ctx, const void * bytes, size_t count) {
   return fwrite(bytes, 1, count, (FILE *)ctx) == count ? GSHSCENE_OK : GSHSCENE_ERR_IO;
@@ -41,20 +52,142 @@ static GSHSCENE_Result file_write(void * ctx, const void * bytes, size_t count) 
 typedef struct Fixture {
   GSHSCENE_Store * store;
   GSHSCENE_List * list;
+  const GSHSCENE_Resource * held[16];
+  size_t held_count;
 } Fixture;
 
 static int fixture_begin(Fixture * f) {
+  memset(f, 0, sizeof *f);
   return gshscene_store_create(NULL, NULL, &f->store) == GSHSCENE_OK &&
       gshscene_list_create(NULL, NULL, f->store, &f->list) == GSHSCENE_OK;
 }
 
 static void fixture_end(Fixture * f) {
+  for (size_t i = 0; i < f->held_count; i++) {
+    gshscene_resource_release(f->held[i]);
+  }
   gshscene_list_destroy(f->list);
   gshscene_store_destroy(f->store);
 }
 
-/** Render @p f's closed list to DIR/NAME.dxf and write DIR/NAME.expect.json with @p expect. */
-static int emit(const char * dir, const char * name, Fixture * f, uint32_t unit, const char * expect) {
+static GSHGEOM_Point pt(double x, double y) {
+  GSHGEOM_Point p = {x, y, 0.0};
+  return p;
+}
+
+static const GSHSCENE_Resource * keep(Fixture * f, const GSHSCENE_Resource * r) {
+  f->held[f->held_count++] = r;
+  return r;
+}
+
+/** A polyline resource through the @p n points. */
+static const GSHSCENE_Resource * polyline(Fixture * f, const double * xy, size_t n, int closed) {
+  GSHGEOM_Path * p = NULL;
+  const GSHSCENE_Resource * r = NULL;
+  if (gshgeom_path_create(NULL, NULL, 2, &p) != GSHGEOM_OK) {
+    return NULL;
+  }
+  gshgeom_path_move_to(p, pt(xy[0], xy[1]));
+  for (size_t i = 1; i < n; i++) {
+    gshgeom_path_line_to(p, pt(xy[2 * i], xy[2 * i + 1]));
+  }
+  if (closed) {
+    gshgeom_path_close(p);
+  }
+  if (gshscene_store_intern_path(f->store, p, &r) != GSHSCENE_OK) {
+    r = NULL;
+  }
+  gshgeom_path_destroy(p);
+  return r ? keep(f, r) : NULL;
+}
+
+static const GSHSCENE_Resource * style(Fixture * f, double width, const GSHSCENE_Resource * profile) {
+  GSHSCENE_Stroke_Style st;
+  const GSHSCENE_Resource * r = NULL;
+  gshscene_stroke_style_init(&st);
+  st.width = width;
+  st.width_profile = profile;
+  return gshscene_store_intern_stroke_style(f->store, &st, &r) == GSHSCENE_OK ? keep(f, r) : NULL;
+}
+
+static const GSHSCENE_Resource * profile(Fixture * f, const GSHGEOM_Width_Stop * stops, size_t n) {
+  const GSHSCENE_Resource * r = NULL;
+  return gshscene_store_intern_width_profile(f->store, stops, n, &r) == GSHSCENE_OK ? keep(f, r) : NULL;
+}
+
+static int stroke(Fixture * f, const GSHSCENE_Resource * line, const GSHSCENE_Resource * st) {
+  GSHSCENE_Paint paint;
+  memset(&paint, 0, sizeof paint);
+  paint.kind = GSHSCENE_PAINT_SOLID;
+  paint.rgba[3] = 1.0;
+  return line && st && gshscene_list_stroke(f->list, line, st, NULL, &paint, 0, 0.0) == GSHSCENE_OK;
+}
+
+/** Where the exact expansion says the stroke covers (1), does not (0), or is on a boundary (2), at a point of DXF space. */
+static int covers(const GSHGEOM_Flat_Path * body, double x, double y) {
+  GSHGEOM_Device_Point p;
+  p.x = (int32_t)(x * SCALE * 64.0 + (x < 0 ? -0.5 : 0.5));
+  p.y = (int32_t)(y * SCALE * 64.0 + (y < 0 ? -0.5 : 0.5));
+  GSHGEOM_Hit hit;
+  if (gshgeom_flat_path_hit(body, p, GSHGEOM_FILL_NONZERO, &hit) != GSHGEOM_OK) {
+    return 2;
+  }
+  return hit == GSHGEOM_HIT_INSIDE ? 1 : (hit == GSHGEOM_HIT_OUTSIDE ? 0 : 2);
+}
+
+/** Write the probes of the stroke of @p line with @p st into @p out as a JSON array, over the box of DXF space [x0,x1] x [y0,y1]. */
+static int write_probes(FILE * out, const GSHSCENE_Resource * line, const GSHSCENE_Resource * st, double x0, double y0,
+    double x1, double y1) {
+  GSHGEOM_Stroke gs;
+  GSHGEOM_Map flip;
+  GSHGEOM_Map scale;
+  GSHGEOM_Map m;
+  GSHGEOM_Stroke_Outline * outline = NULL;
+  if (gshscene_resource_stroke_geometry(st, &gs) != GSHSCENE_OK || gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK ||
+      gshgeom_map_scale(2, SCALE, SCALE, 1.0, &scale) != GSHGEOM_OK || gshgeom_map_compose(&scale, &flip, &m) != GSHGEOM_OK ||
+      gshgeom_stroke_expand(gshscene_resource_path(line), &gs, &m, NULL, NULL, &outline) != GSHGEOM_OK) {
+    return 0;
+  }
+  const GSHGEOM_Flat_Path * body = gshgeom_stroke_outline_body(outline);
+  size_t inside = 0;
+  size_t outside = 0;
+  fputs("[", out);
+  int first = 1;
+  for (double y = y0; y <= y1; y += PROBE_STEP) {
+    for (double x = x0; x <= x1; x += PROBE_STEP) {
+      int c = covers(body, x, y);
+      if (c == 2) {
+        continue;
+      }
+      static const double dx[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+      static const double dy[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+      int stable = 1;
+      for (int k = 0; k < 8; k++) {
+        if (covers(body, x + dx[k] * PROBE_NEAR, y + dy[k] * PROBE_NEAR) != c) {
+          stable = 0;
+        }
+      }
+      if (!stable) {
+        continue;
+      }
+      fprintf(out, "%s[%.17g, %.17g, %d]", first ? "" : ", ", x, y, c);
+      first = 0;
+      if (c) {
+        inside++;
+      } else {
+        outside++;
+      }
+    }
+  }
+  fputs("]", out);
+  gshgeom_stroke_outline_destroy(outline);
+  return inside > 0 && outside > 0; /* a probe set that is all one answer measures nothing */
+}
+
+/** Render @p f's list to DIR/NAME.dxf, and write DIR/NAME.expect.json with the probes of its one stroke. */
+static int emit(const char * dir, const char * name, Fixture * f, const GSHSCENE_Resource * line,
+    const GSHSCENE_Resource * st, uint32_t unit, int insunits, double x0, double y0, double x1, double y1,
+    const double * vertices, size_t vertex_count) {
   char path[1024];
   snprintf(path, sizeof path, "%s/%s.dxf", dir, name);
   FILE * out = fopen(path, "wb");
@@ -87,7 +220,33 @@ static int emit(const char * dir, const char * name, Fixture * f, uint32_t unit,
   if (!out) {
     return 0;
   }
-  fputs(expect, out);
+  fprintf(out, "{\"insunits\": %d, \"entities\": [", insunits);
+  if (line) {
+    fputs("{\"type\": \"LWPOLYLINE\"}", out);
+  }
+  fputs("], ", out);
+  if (line) {
+    /* What a reader that ignores widths must still find: the centerline's vertices and box, in DXF space (y up). */
+    GSHGEOM_Bounds b;
+    gshgeom_path_bounds(gshscene_resource_path(line), &b);
+    if (strcmp(name, "bulge") == 0) {
+      /* Observed: LibreOffice's import draws the chords of a wide polyline's bulge segments (the arc's far side is not on its
+       * path), where ezdxf's strict reader draws the arcs and the probes agree.  A fact about that import, recorded here. */
+      fputs("\"libreoffice_skip\": \"LibreOffice draws the chords of a wide polyline's bulge segments, not their arcs\", ", out);
+    }
+    fprintf(out, "\"bounds\": [%.17g, %.17g, %.17g, %.17g], \"vertices\": [", b.min.x, -b.max.y, b.max.x, -b.min.y);
+    for (size_t i = 0; i < vertex_count; i++) {
+      fprintf(out, "%s[%.17g, %.17g]", i ? ", " : "", vertices[2 * i], -vertices[2 * i + 1]);
+    }
+    fputs("], ", out);
+  }
+  fputs("\"probes\": ", out);
+  if (line) {
+    ok = write_probes(out, line, st, x0, y0, x1, y1) && ok;
+  } else {
+    fputs("[]", out);
+  }
+  fputs("}\n", out);
   fclose(out);
   return ok;
 }
@@ -99,16 +258,82 @@ int main(int argc, char ** argv) {
   }
   const char * dir = argv[1];
   int ok = 1;
+  Fixture f;
+  /* An empty scene in millimetres and in inches. */
+  ok = fixture_begin(&f) && emit(dir, "empty", &f, NULL, NULL, GSHSCENE_UNIT_MILLIMETER, 4, 0, 0, 0, 0, NULL, 0);
+  fixture_end(&f);
+  ok = ok && fixture_begin(&f) && emit(dir, "empty-inch", &f, NULL, NULL, GSHSCENE_UNIT_INCH, 1, 0, 0, 0, 0, NULL, 0);
+  fixture_end(&f);
+  /* A horizontal line of width 2. */
   {
-    Fixture f;
-    ok = fixture_begin(&f) &&
-        emit(dir, "empty", &f, GSHSCENE_UNIT_MILLIMETER, "{\"insunits\": 4, \"entities\": []}\n");
+    const double xy[] = {0, 0, 10, 0};
+    ok = ok && fixture_begin(&f);
+    const GSHSCENE_Resource * line = polyline(&f, xy, 2, 0);
+    const GSHSCENE_Resource * st = style(&f, 2.0, NULL);
+    ok = ok && stroke(&f, line, st) && emit(dir, "line", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -4, 13, 4, xy, 2);
     fixture_end(&f);
   }
+  /* An L with a right-angle miter. */
   {
-    Fixture f;
-    ok = ok && fixture_begin(&f) &&
-        emit(dir, "empty-inch", &f, GSHSCENE_UNIT_INCH, "{\"insunits\": 1, \"entities\": []}\n");
+    const double xy[] = {0, 0, 10, 0, 10, 10};
+    ok = ok && fixture_begin(&f);
+    const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
+    const GSHSCENE_Resource * st = style(&f, 1.5, NULL);
+    ok = ok && stroke(&f, line, st) && emit(dir, "elbow", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -13, 13, 3, xy, 3);
+    fixture_end(&f);
+  }
+  /* A closed rectangle: the join at its first vertex. */
+  {
+    const double xy[] = {0, 0, 12, 0, 12, 6, 0, 6};
+    ok = ok && fixture_begin(&f);
+    const GSHSCENE_Resource * line = polyline(&f, xy, 4, 1);
+    const GSHSCENE_Resource * st = style(&f, 1.0, NULL);
+    ok = ok && stroke(&f, line, st) && emit(dir, "rectangle", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -9, 15, 3, xy, 4);
+    fixture_end(&f);
+  }
+  /* A taper along one line, then a corner of 135 degrees with a swell. */
+  {
+    const double xy[] = {0, 0, 10, 0, 17, 7};
+    const GSHGEOM_Width_Stop stops[] = {{0.0, 1.0}, {10.0, 0.4}, {17.0, 1.6}};
+    ok = ok && fixture_begin(&f);
+    const GSHSCENE_Resource * prof = profile(&f, stops, 3);
+    const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
+    const GSHSCENE_Resource * st = style(&f, 2.0, prof);
+    ok = ok && stroke(&f, line, st) && emit(dir, "taper", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -11, 21, 3, xy, 3);
+    fixture_end(&f);
+  }
+  /* A profile with a stop inside a segment and the corner of a quarter turn. */
+  {
+    const double xy[] = {0, 0, 8, 0, 8, 8};
+    const GSHGEOM_Width_Stop stops[] = {{0.0, 0.5}, {4.0, 2.0}, {12.0, 2.0}, {16.0, 0.5}};
+    ok = ok && fixture_begin(&f);
+    const GSHSCENE_Resource * prof = profile(&f, stops, 4);
+    const GSHSCENE_Resource * line = polyline(&f, xy, 3, 0);
+    const GSHSCENE_Resource * st = style(&f, 1.0, prof);
+    ok = ok && stroke(&f, line, st) && emit(dir, "swell", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -11, 12, 3, xy, 3);
+    fixture_end(&f);
+  }
+  /* A line, a tangent circular arc and a line: bulges. */
+  {
+    ok = ok && fixture_begin(&f);
+    GSHGEOM_Path * p = NULL;
+    const GSHSCENE_Resource * line = NULL;
+    ok = ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      gshgeom_path_move_to(p, pt(0, 0));
+      gshgeom_path_line_to(p, pt(6, 0));
+      /* A semicircle of radius 3 about (6, 3), leaving (6, 0) heading +x and arriving at (6, 6) heading -x. */
+      gshgeom_path_arc_center_to(p, pt(6, 3), 3.0, 3.0, 0.0, GSHGEOM_ANGLE_DEGREES, 270.0, 180.0, NULL);
+      gshgeom_path_line_to(p, pt(0, 6));
+      ok = gshscene_store_intern_path(f.store, p, &line) == GSHSCENE_OK;
+      gshgeom_path_destroy(p);
+    }
+    const GSHSCENE_Resource * st = ok ? style(&f, 1.2, NULL) : NULL;
+    if (ok) {
+      keep(&f, line);
+    }
+    static const double corners[] = {0, 0, 6, 0, 6, 6, 0, 6};
+    ok = ok && stroke(&f, line, st) && emit(dir, "bulge", &f, line, st, GSHSCENE_UNIT_MILLIMETER, 4, -3, -10, 13, 3, corners, 4);
     fixture_end(&f);
   }
   if (!ok) {
