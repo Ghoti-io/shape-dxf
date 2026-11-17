@@ -169,6 +169,7 @@ static int stroke(Fixture * f, const GSHSCENE_Resource * line, const GSHSCENE_Re
 }
 
 static GSHGEOM_Fill_Rule probe_rule = GSHGEOM_FILL_NONZERO;
+static int expect_only_hatch = 0; /* an expansion: any number of hatches, nothing else */
 
 /** Where the exact expansion says the stroke covers (1), does not (0), or is on a boundary (2), at a point of DXF space. */
 static int covers(const GSHGEOM_Flat_Path * body, double x, double y) {
@@ -227,8 +228,14 @@ static int write_probes(FILE * out, const GSHSCENE_Resource * line, const GSHSCE
   GSHGEOM_Map m;
   GSHGEOM_Stroke_Outline * outline = NULL;
   if (gshscene_resource_stroke_geometry(st, &gs) != GSHSCENE_OK || gshgeom_map_flip_y(2, &flip) != GSHGEOM_OK ||
-      gshgeom_map_scale(2, SCALE, SCALE, 1.0, &scale) != GSHGEOM_OK || gshgeom_map_compose(&scale, &flip, &m) != GSHGEOM_OK ||
-      gshgeom_stroke_expand(gshscene_resource_path(line), &gs, &m, NULL, NULL, &outline) != GSHGEOM_OK) {
+      gshgeom_map_scale(2, SCALE, SCALE, 1.0, &scale) != GSHGEOM_OK || gshgeom_map_compose(&scale, &flip, &m) != GSHGEOM_OK) {
+    return 0;
+  }
+  if (gs.width_space == GSHGEOM_STROKE_WIDTH_DEVICE) {
+    /* A device width is in CSS pixels of the target (millimetres here): in this fixture's lattice that is pixel * SCALE. */
+    gs.width *= gshscene_stroke_pixel_size(GSHSCENE_UNIT_MILLIMETER) * SCALE;
+  }
+  if (gshgeom_stroke_expand(gshscene_resource_path(line), &gs, &m, NULL, NULL, &outline) != GSHGEOM_OK) {
     return 0;
   }
   probe_rule = GSHGEOM_FILL_NONZERO;
@@ -301,11 +308,14 @@ static int emit_kind(const char * dir, const char * name, Fixture * f, const GSH
     return 0;
   }
   fprintf(out, "{\"insunits\": %d, \"entities\": [", insunits);
-  if (line) {
+  if (line && !expect_only_hatch) {
     fputs(fill ? "{\"type\": \"HATCH\"}" : "{\"type\": \"LWPOLYLINE\"}", out);
   }
   fputs("], ", out);
-  if (line && !fill) {
+  if (expect_only_hatch) {
+    fputs("\"only_types\": [\"HATCH\"], ", out);
+  }
+  if (line && !fill && !expect_only_hatch) {
     /* What a reader that ignores widths must still find: the centerline's vertices and box, in DXF space (y up). */
     GSHGEOM_Bounds b;
     gshgeom_path_bounds(gshscene_resource_path(line), &b);
@@ -631,6 +641,53 @@ int main(int argc, char ** argv) {
       const GSHSCENE_Resource * shape = path_resource(&f, p);
       ok = fill_item(&f, shape, GSHGEOM_FILL_NONZERO) &&
           emit_kind(dir, names[variant], &f, shape, NULL, GSHSCENE_UNIT_MILLIMETER, 4, -3, -14, 13, 6, NULL, 0, 1, GSHGEOM_FILL_NONZERO);
+    }
+    fixture_end(&f);
+  }
+  /* Strokes no polyline states, written as their expansion: round joins and caps, a curve, dashes with round caps, a device width. */
+  for (int variant = 0; variant < 4; variant++) {
+    static const char * names[4] = {"expand-round", "expand-curve", "expand-dashed-round", "expand-device"};
+    static const double dd[2] = {3.0, 2.0};
+    GSHGEOM_Path * p = NULL;
+    ok = fixture_begin(&f) && ok && gshgeom_path_create(NULL, NULL, 2, &p) == GSHGEOM_OK;
+    if (ok) {
+      GSHSCENE_Stroke_Style st;
+      gshscene_stroke_style_init(&st);
+      st.width = 2.0;
+      if (variant == 0) {
+        gshgeom_path_move_to(p, pt(0, 0));
+        gshgeom_path_line_to(p, pt(10, 0));
+        gshgeom_path_line_to(p, pt(10, 8));
+        st.cap = GSHSCENE_STROKE_CAP_ROUND;
+        st.join = GSHSCENE_STROKE_JOIN_ROUND;
+      } else if (variant == 1) {
+        gshgeom_path_move_to(p, pt(0, 0));
+        gshgeom_path_cubic_to(p, pt(0, 10), pt(12, 10), pt(12, 0));
+        st.width = 1.5;
+      } else if (variant == 2) {
+        gshgeom_path_move_to(p, pt(0, 0));
+        gshgeom_path_line_to(p, pt(24, 0));
+        st.width = 1.2;
+        st.cap = GSHSCENE_STROKE_CAP_ROUND;
+        st.dash_count = 2;
+        st.dashes = dd;
+      } else {
+        gshgeom_path_move_to(p, pt(0, 0));
+        gshgeom_path_line_to(p, pt(10, 0));
+        gshgeom_path_line_to(p, pt(10, 8));
+        st.width = 10.0; /* CSS pixels: 2.6458 mm */
+        st.width_space = GSHSCENE_STROKE_WIDTH_DEVICE;
+      }
+      const GSHSCENE_Resource * line = path_resource(&f, p);
+      const GSHSCENE_Resource * sr = NULL;
+      ok = line && gshscene_store_intern_stroke_style(f.store, &st, &sr) == GSHSCENE_OK;
+      if (ok) {
+        keep(&f, sr);
+        expect_only_hatch = 1;
+        ok = stroke(&f, line, sr) &&
+            emit(dir, names[variant], &f, line, sr, GSHSCENE_UNIT_MILLIMETER, 4, -4, -14, 28, 6, NULL, 0);
+        expect_only_hatch = 0;
+      }
     }
     fixture_end(&f);
   }

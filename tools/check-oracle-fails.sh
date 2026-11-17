@@ -27,7 +27,7 @@ if ! "$py" -c 'import ezdxf' >/dev/null 2>&1; then
 fi
 work="$dir/controls"
 rm -rf "$work"
-mkdir -p "$work/ok" "$work/version" "$work/handle" "$work/truncated" "$work/width" "$work/miter" "$work/dash" "$work/plinegen" "$work/hatchstep" "$work/hatchdash"
+mkdir -p "$work/ok" "$work/version" "$work/handle" "$work/truncated" "$work/width" "$work/miter" "$work/dash" "$work/plinegen" "$work/hatchstep" "$work/hatchdash" "$work/expandmove"
 src="$dir/empty.dxf"
 expect="$dir/empty.expect.json"
 for d in ok version handle truncated; do cp "$expect" "$work/$d/empty.expect.json"; done
@@ -46,13 +46,16 @@ awk '/^ 78$/ {in_pat=1} in_pat && /^ 46$/ && !done {print; getline; print "7.5";
 cp "$dir/hatch-dashed-turned.expect.json" "$work/hatchstep/hatch-dashed-turned.expect.json"
 awk '/^ 78$/ {in_pat=1} in_pat && /^ 49$/ && !done {print; getline; print "9.0"; done=1; next} {print}' "$dir/hatch-dashed-turned.dxf" > "$work/hatchdash/hatch-dashed-turned.dxf"
 cp "$dir/hatch-dashed-turned.expect.json" "$work/hatchdash/hatch-dashed-turned.expect.json"
+# An expanded stroke with a piece's vertex moved far off.
+awk '/AcDbHatch/ {in_h=1} in_h && /^ 10$/ {c++; if (c==2 && !done) {print; getline; print "40.0"; done=1; next}} {print}' "$dir/expand-round.dxf" > "$work/expandmove/expand-round.dxf"
+cp "$dir/expand-round.expect.json" "$work/expandmove/expand-round.expect.json"
 cp "$src" "$work/ok/empty.dxf"
 sed 's/^AC1015$/AC1009/' "$src" > "$work/version/empty.dxf"
 # the model-space block record's handle, 17, becomes the paper-space's, 18, so two records share one
 awk 'BEGIN{n=0} /^17$/ && !done {print "18"; done=1; next} {print}' "$src" > "$work/handle/empty.dxf"
 head -n 120 "$src" > "$work/truncated/empty.dxf"
 "$py" "$(dirname "$0")/oracle-ezdxf.py" "$work/ok" >/dev/null || { echo "check-oracle-fails: the control was rejected" >&2; exit 1; }
-for d in version handle truncated width miter dash plinegen hatchstep hatchdash; do
+for d in version handle truncated width miter dash plinegen hatchstep hatchdash expandmove; do
   if "$py" "$(dirname "$0")/oracle-ezdxf.py" "$work/$d" >/dev/null 2>&1; then
     echo "check-oracle-fails: the oracle accepted the $d fixture" >&2
     exit 1
@@ -67,4 +70,4 @@ if command -v soffice >/dev/null 2>&1; then
 else
   echo "check-oracle-fails: SKIPPED the LibreOffice control (no soffice)"
 fi
-echo "check-oracle-fails: the oracle accepts the control and rejects a changed version, a duplicate handle, a truncated file, a line of another width, a moved corner, a wrong dash, a lost PLINEGEN, a hatch with the wrong spacing and a hatch with a wrong dash"
+echo "check-oracle-fails: the oracle accepts the control and rejects a changed version, a duplicate handle, a truncated file, a line of another width, a moved corner, a wrong dash, a lost PLINEGEN, a hatch with the wrong spacing a hatch with a wrong dash and an expanded stroke with a moved piece"

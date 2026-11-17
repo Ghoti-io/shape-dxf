@@ -59,7 +59,7 @@ static GSHSCENE_Result op_caps(void * impl, const GSHSCENE_Target * target, GSHS
   out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |
       GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;
   out->composites = UINT32_C(1) << GSHSCENE_COMPOSITE_SRC_OVER;
-  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;
+  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;
   out->cancel_unit = GSHSCENE_CANCEL_BETWEEN_UNITS;
   out->cancel_work_bound = 1;
   out->work_measure = "units";
@@ -164,8 +164,13 @@ static GSHSCENE_Result stroke_unit(Gshdxf_Run * run, const GSHSCENE_Item * item,
   if (r != GSHSCENE_OK) {
     return r;
   }
-  Gshdxf_Native native;
-  r = gshdxf_stroke_native(run, item, &composed, &color, &native);
+  Gshdxf_Native native = GSHDXF_NATIVE_IMPOSSIBLE;
+  /* A feature the polylines do not emit (a round join, an anisotropic pen, dashes across subpaths...) goes straight to the expansion. */
+  if (!(gshscene_stroke_required(item, run->maps, count - 1, &run->job->target.map) & ~run->job->caps.stroke_native)) {
+    r = gshdxf_stroke_native(run, item, &composed, &color, &native);
+  } else {
+    r = GSHSCENE_OK;
+  }
   if (r == GSHSCENE_ERR_LIMIT) {
     return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
   }
@@ -173,7 +178,16 @@ static GSHSCENE_Result stroke_unit(Gshdxf_Run * run, const GSHSCENE_Item * item,
     return r;
   }
   if (native == GSHDXF_NATIVE_IMPOSSIBLE) {
-    return refuse_here(run, item, chain, count, GSHSCENE_REASON_STROKE_STYLE);
+    /* Not a polyline: drawn as defined by its exact expansion (STROKE_EXPAND), or refused where a hatch cannot state it. */
+    Gshdxf_Expand verdict;
+    r = gshdxf_stroke_expand(run, item, &composed, &color, &verdict);
+    if (r != GSHSCENE_OK) {
+      return r;
+    }
+    if (verdict != GSHDXF_EXPAND_DRAWN) {
+      return refuse_here(run, item, chain, count,
+          verdict == GSHDXF_EXPAND_REGION ? GSHSCENE_REASON_REGION : GSHSCENE_REASON_RESOURCE_LIMIT);
+    }
   }
   return GSHSCENE_OK;
 }
@@ -235,7 +249,7 @@ static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, c
     rule = GSHGEOM_FILL_EVEN_ODD;
   }
   Gshdxf_Region region;
-  Gshdxf_Verdict v = gshdxf_region_analyze(&region, &run->sink->alloc, &g, rule);
+  Gshdxf_Verdict v = gshdxf_region_analyze(&region, &run->sink->alloc, &g, rule, GSHDXF_TAU_DEFAULT);
   if (v == GSHDXF_REGION_OOM) {
     gshdxf_geom_free(&g);
     gshdxf_hatch_def_free(&run->sink->alloc, &def);

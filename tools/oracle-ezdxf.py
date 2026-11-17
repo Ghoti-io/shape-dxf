@@ -141,16 +141,16 @@ def check(path, expect):
                 for face in TraceBuilder.from_polyline(e, segments=128).faces():
                     faces.append([(v.x, v.y) for v in face])
         # A HATCH in normal style is its boundary paths filled by odd parity, each flattened finely by the reader.
-        loops = []
+        hatches = []
         for e in doc.modelspace():
             if e.dxftype() == "HATCH":
-                for p in ezpath.from_hatch(e):
-                    loops.append([(v.x, v.y) for v in p.flattening(0.0005)])
+                hatches.append([[(v.x, v.y) for v in p.flattening(0.0005)] for p in ezpath.from_hatch(e)])
 
         def drawn(x, y):
             if covered(faces, x, y):
                 return True
-            return sum(1 for loop in loops if inside_polygon(loop, x, y)) % 2 == 1
+            # Each hatch is its own odd-parity fill; the drawing is the union of the hatches (opaque, one color).
+            return any(sum(1 for loop in h if inside_polygon(loop, x, y)) % 2 == 1 for h in hatches)
 
         bad = [(x, y, want) for x, y, want in probes if drawn(x, y) != bool(want)]
         if bad:
@@ -196,7 +196,10 @@ def check(path, expect):
         problems.extend(check_hatch_pieces(doc, expect["hatch_pieces"]))
     kinds = sorted(e.dxftype() for e in doc.modelspace())
     want = sorted(x["type"] for x in expect.get("entities", []))
-    if kinds != want:
+    if "only_types" in expect:
+        if not kinds or set(kinds) != set(expect["only_types"]):
+            problems.append("entities %r, expected only %r" % (sorted(set(kinds)), expect["only_types"]))
+    elif kinds != want:
         problems.append("entities %r, expected %r" % (kinds, want))
     return problems
 

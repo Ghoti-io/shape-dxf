@@ -274,4 +274,15 @@ typedef enum Gshdxf_Native {
 GSHSCENE_Result gshdxf_stroke_native(Gshdxf_Run * run, const GSHSCENE_Item * item, const GSHGEOM_Map * composed,
     const Gshdxf_Color * color, Gshdxf_Native * native);
 
+/** What ::gshdxf_stroke_expand decided. */
+typedef enum Gshdxf_Expand {
+  GSHDXF_EXPAND_DRAWN = 0,  ///< Written (or the stroke covers nothing).
+  GSHDXF_EXPAND_REGION = 1, ///< Not a region a HATCH states exactly: refused, `REGION`.
+  GSHDXF_EXPAND_LIMIT = 2   ///< A limit of the expansion, the lattice or the byte limit: refused, `RESOURCE_LIMIT`.
+} Gshdxf_Expand;
+
+/** Write @p item's stroke as its exact expansion (expand.c); nothing is written unless the verdict is ::GSHDXF_EXPAND_DRAWN. */
+GSHSCENE_Result gshdxf_stroke_expand(Gshdxf_Run * run, const GSHSCENE_Item * item, const GSHGEOM_Map * composed,
+    const Gshdxf_Color * color, Gshdxf_Expand * verdict);
+
 #endif // GHOTI_IO_GSHDXF_INTERNAL_H

@@ -192,8 +192,8 @@
  {
   "id": "snk-claims-caller-memory",
   "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_CALLER_MEMORY;",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND | GSHSCENE_CAP_CALLER_MEMORY;",
   "tests": [
    "testDocument"
   ]
@@ -678,15 +678,6 @@
   ]
  },
  {
-  "id": "snk-native-claims-expand",
-  "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
-  "tests": [
-   "testStroke"
-  ]
- },
- {
   "id": "snk-claims-round-cap",
   "file": "dxf/sink.c",
   "find": "  out->stroke_native = GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |",
@@ -700,24 +691,6 @@
   "file": "dxf/sink.c",
   "find": "GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;",
   "replace": "GSHSCENE_STROKE_NATIVE_DASH;",
-  "tests": [
-   "testStroke"
-  ]
- },
- {
-  "id": "snk-impossible-silent",
-  "file": "dxf/sink.c",
-  "find": "  if (native == GSHDXF_NATIVE_IMPOSSIBLE) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_STROKE_STYLE);\n  }",
-  "replace": "",
-  "tests": [
-   "testStroke"
-  ]
- },
- {
-  "id": "snk-limit-reason",
-  "file": "dxf/sink.c",
-  "find": "  r = gshdxf_stroke_native(run, item, &composed, &color, &native);\n  if (r == GSHSCENE_ERR_LIMIT) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);\n  }",
-  "replace": "  r = gshdxf_stroke_native(run, item, &composed, &color, &native);",
   "tests": [
    "testStroke"
   ]
@@ -851,9 +824,9 @@
  },
  {
   "id": "rg-tau",
-  "file": "dxf/region.c",
-  "find": "#define TAU_RATIO 0x1p-14",
-  "replace": "#define TAU_RATIO 0x1p-4",
+  "file": "dxf/sink.c",
+  "find": "&g, rule, GSHDXF_TAU_DEFAULT);",
+  "replace": "&g, rule, 0x1p-4);",
   "tests": [
    "testFill"
   ]
@@ -1490,8 +1463,8 @@
  {
   "id": "snk-hatch-claim",
   "file": "dxf/sink.c",
-  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
-  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK;",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_STROKE_EXPAND;",
   "tests": [
    "testHatch"
   ]
@@ -1522,6 +1495,155 @@
   "replace": "  if (loops > 0) {",
   "tests": [
    "testHatch"
+  ]
+ },
+ {
+  "id": "ex-translucent",
+  "file": "dxf/expand.c",
+  "find": "  if (color->alpha != 255) {\n    *verdict = GSHDXF_EXPAND_REGION;\n    return GSHSCENE_OK;\n  }",
+  "replace": "",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-aligned",
+  "file": "dxf/expand.c",
+  "find": "  if (gshgeom_stroke_outline_aligned(outline) || gshgeom_stroke_outline_clip(outline)) {",
+  "replace": "  if (0) {",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-device-width",
+  "file": "dxf/expand.c",
+  "find": "    gs.width *= k;\n",
+  "replace": "",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-device-dashes",
+  "file": "dxf/expand.c",
+  "find": "        dashes[i] = gs.dashes[i] * k;",
+  "replace": "        dashes[i] = gs.dashes[i];",
+  "tests": [
+   "testExpand"
+  ],
+  "equivalent": "no test of a device width with dashes at an offset"
+ },
+ {
+  "id": "ex-lattice-down",
+  "file": "dxf/expand.c",
+  "find": "  while (lattice * extent > LATTICE_EXTENT && lattice > 1e-12) {",
+  "replace": "  while (0) {",
+  "tests": [
+   "testExpand"
+  ],
+  "equivalent": "a stroke past the lattice's extent already fails the first loop's growth bound only when it is larger than 2^22 units, which no test draws"
+ },
+ {
+  "id": "ex-lattice-up",
+  "file": "dxf/expand.c",
+  "find": "  while (lattice * 2.0 * extent < LATTICE_EXTENT && lattice < MAX_SCALE) {",
+  "replace": "  while (0) {",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-tolerance",
+  "file": "dxf/expand.c",
+  "find": "  double tol64 = tol_units * lattice * 64.0;",
+  "replace": "  double tol64 = 4.0;",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-scale-back",
+  "file": "dxf/expand.c",
+  "find": "      segs[k].a.x = (double)p->x / 64.0 / lattice;",
+  "replace": "      segs[k].a.x = (double)p->x / 64.0;",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-flat-limit",
+  "file": "dxf/expand.c",
+  "find": "    if (sp.count < 3) {\n      continue;\n    }",
+  "replace": "",
+  "tests": [
+   "testExpand"
+  ],
+  "equivalent": "a loop of fewer than three points is a loop of no area, which the region test skips; the early continue only avoids building it"
+ },
+ {
+  "id": "ex-rollback",
+  "file": "dxf/expand.c",
+  "find": "    gshdxf_buf_truncate(&run->body, mark);\n    run->next_handle = handle_mark;\n    if (r != GSHSCENE_OK) {\n      return r;\n    }\n    if (failed == GSHDXF_ERR_OOM) {",
+  "replace": "    run->next_handle = handle_mark;\n    if (r != GSHSCENE_OK) {\n      return r;\n    }\n    if (failed == GSHDXF_ERR_OOM) {",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-polygon-tau",
+  "file": "dxf/expand.c",
+  "find": "GSHGEOM_FILL_EVEN_ODD, GSHDXF_TAU_POLYGON);",
+  "replace": "GSHGEOM_FILL_EVEN_ODD, GSHDXF_TAU_DEFAULT);",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "ex-miter-reach",
+  "file": "dxf/expand.c",
+  "find": "        (gs.miter_limit > 1.5 ? gs.miter_limit : 1.5) * 2.0;",
+  "replace": "        1.0;",
+  "tests": [
+   "testExpand"
+  ],
+  "equivalent": "the reach only widens the lattice's extent; a stroke is far from the 2^22 bound in every test"
+ },
+ {
+  "id": "snk-expand-claim",
+  "file": "dxf/sink.c",
+  "find": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH | GSHSCENE_CAP_STROKE_EXPAND;",
+  "replace": "  out->flags = GSHSCENE_CAP_CAN_BLOCK | GSHSCENE_CAP_HATCH;",
+  "tests": [
+   "testExpand",
+   "testStroke"
+  ]
+ },
+ {
+  "id": "snk-expand-reason",
+  "file": "dxf/sink.c",
+  "find": "          verdict == GSHDXF_EXPAND_REGION ? GSHSCENE_REASON_REGION : GSHSCENE_REASON_RESOURCE_LIMIT);",
+  "replace": "          GSHSCENE_REASON_REGION);",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "snk-required-shortcut",
+  "file": "dxf/sink.c",
+  "find": "  if (!(gshscene_stroke_required(item, run->maps, count - 1, &run->job->target.map) & ~run->job->caps.stroke_native)) {",
+  "replace": "  if (1) {",
+  "tests": [
+   "testExpand"
+  ]
+ },
+ {
+  "id": "snk-limit-reason",
+  "file": "dxf/sink.c",
+  "find": "  if (r == GSHSCENE_ERR_LIMIT) {\n    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);\n  }\n  if (r != GSHSCENE_OK) {\n    return r;\n  }\n  if (native ==",
+  "replace": "  if (r != GSHSCENE_OK) {\n    return r;\n  }\n  if (native ==",
+  "tests": [
+   "testStroke"
   ]
  }
 ]

@@ -54,6 +54,19 @@ GSHGEOM_Map map_scale_translate(double s, double tx, double ty) {
 
 const double EPS = 1e-12;
 
+/** Expanded: something was written and every entity is a hatch (a stroke no polyline states, drawn as its outline). */
+bool all_hatches(const std::vector<Entity> & e) {
+  if (e.empty()) {
+    return false;
+  }
+  for (const Entity & x : e) {
+    if (x.type != "HATCH") {
+      return false;
+    }
+  }
+  return true;
+}
+
 } // namespace
 
 TEST(Stroke, ALineIsOnePolylineWithAConstantWidthAndFlippedY) {
@@ -226,8 +239,8 @@ TEST(Stroke, AnOpenFullTurnIsRefusedBecauseItsEndsAreButtCapsNotAJoin) {
   scene.stroke(ring, scene.style(0.5), Scene::solid(0, 0, 0));
   Result r;
   std::vector<Entity> e = draw(scene, r);
-  EXPECT_TRUE(e.empty());
-  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 1u);
+  EXPECT_TRUE(all_hatches(e));
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 0u);
 }
 
 TEST(Stroke, TheWidthProfileIsTheWidthsAtTheVertices) {
@@ -380,8 +393,8 @@ TEST(Stroke, EveryFeatureOtherThanTheNativeOnesIsRefusedWithoutExpansion) {
     scene.stroke(scene.polyline({P(0, 0), P(4, 0), P(4, 4)}), scene.style(1.0, c.edit), Scene::solid(0, 0, 0));
     Result r;
     std::vector<Entity> e = draw(scene, r);
-    EXPECT_TRUE(e.empty()) << c.name;
-    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 1u) << c.name;
+    EXPECT_TRUE(all_hatches(e)) << c.name;
+    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 0u) << c.name;
   }
 }
 
@@ -391,8 +404,8 @@ TEST(Stroke, ASharpCornerPastTheLimitIsRefusedByTheSink) {
   scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(0, 1.7632698070846498)}), scene.style(1.0), Scene::solid(0, 0, 0));
   Result r;
   std::vector<Entity> e = draw(scene, r);
-  EXPECT_TRUE(e.empty());
-  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 1u);
+  EXPECT_TRUE(all_hatches(e));
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 0u);
 }
 
 TEST(Stroke, TheCornerBoundIsTheStylesLimitAndAMiterRatioOf2Point613) {
@@ -402,7 +415,7 @@ TEST(Stroke, TheCornerBoundIsTheStylesLimitAndAMiterRatioOf2Point613) {
     scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(10, 10)}),
         scene.style(1.0, [](GSHSCENE_Stroke_Style & s) { s.miter_limit = 1.2; }), Scene::solid(0, 0, 0));
     Result r;
-    EXPECT_TRUE(draw(scene, r).empty());
+    EXPECT_TRUE(all_hatches(draw(scene, r)));
   }
   {
     Scene scene;
@@ -416,7 +429,7 @@ TEST(Stroke, TheCornerBoundIsTheStylesLimitAndAMiterRatioOf2Point613) {
     double t = std::tan(M_PI * 40.0 / 180.0);
     scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(0, 10 * t)}), scene.style(1.0), Scene::solid(0, 0, 0));
     Result r;
-    EXPECT_TRUE(draw(scene, r).empty());
+    EXPECT_TRUE(all_hatches(draw(scene, r)));
   }
   {
     // 50 degrees: ratio 2.37, within both.
@@ -432,7 +445,7 @@ TEST(Stroke, AHairpinIsRefused) {
   Scene scene;
   scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(0, 0.0001)}), scene.style(1.0), Scene::solid(0, 0, 0));
   Result r;
-  EXPECT_TRUE(draw(scene, r).empty());
+  EXPECT_TRUE(all_hatches(draw(scene, r)));
 }
 
 TEST(Stroke, AnExactReversalIsRefusedAndSoIsAZeroLengthSegment) {
@@ -440,13 +453,13 @@ TEST(Stroke, AnExactReversalIsRefusedAndSoIsAZeroLengthSegment) {
     Scene scene;
     scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(0, 0)}), scene.style(1.0), Scene::solid(0, 0, 0));
     Result r;
-    EXPECT_TRUE(draw(scene, r).empty());
+    EXPECT_TRUE(all_hatches(draw(scene, r)));
   }
   {
     Scene scene;
     scene.stroke(scene.polyline({P(0, 0), P(5, 0), P(5, 0), P(10, 0)}), scene.style(1.0), Scene::solid(0, 0, 0));
     Result r;
-    EXPECT_TRUE(draw(scene, r).empty()) << "what a polyline does with a zero-length segment is not the stroke's rule";
+    EXPECT_TRUE(all_hatches(draw(scene, r))) << "what a polyline does with a zero-length segment is not the stroke's rule";
   }
 }
 
@@ -465,7 +478,7 @@ TEST(Stroke, AnArcOffTheTangentByAMicroradianIsRefusedAndOneOnItIsWritten) {
     if (delta == 0.0) {
       EXPECT_EQ(e.size(), 1u);
     } else {
-      EXPECT_TRUE(e.empty()) << "a tangent off by " << delta << " degrees is not a tangent join";
+      EXPECT_TRUE(all_hatches(e)) << "a tangent off by " << delta << " degrees is not a tangent join";
     }
   }
 }
@@ -478,8 +491,8 @@ TEST(Stroke, ACurveCenterlineIsRefusedNotFlattened) {
   }), scene.style(1.0), Scene::solid(0, 0, 0));
   Result r;
   std::vector<Entity> e = draw(scene, r);
-  EXPECT_TRUE(e.empty());
-  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 1u);
+  EXPECT_TRUE(all_hatches(e));
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 0u);
 }
 
 TEST(Stroke, AnEllipticalArcIsRefused) {
@@ -488,7 +501,7 @@ TEST(Stroke, AnEllipticalArcIsRefused) {
     gshgeom_path_arc_center_to(p, P(0, 0), 3.0, 1.0, 0.0, GSHGEOM_ANGLE_DEGREES, 0.0, 90.0, nullptr);
   }), scene.style(0.2), Scene::solid(0, 0, 0));
   Result r;
-  EXPECT_TRUE(draw(scene, r).empty());
+  EXPECT_TRUE(all_hatches(draw(scene, r)));
 }
 
 TEST(Stroke, AnArcThatDoesNotMeetItsNeighborTangentiallyIsRefused) {
@@ -499,7 +512,7 @@ TEST(Stroke, AnArcThatDoesNotMeetItsNeighborTangentiallyIsRefused) {
     gshgeom_path_arc_bulge_to(p, P(5, 5), -1.0); // a line along +x, then a semicircle leaving along -x: a hairpin
   }), scene.style(1.0), Scene::solid(0, 0, 0));
   Result r;
-  EXPECT_TRUE(draw(scene, r).empty());
+  EXPECT_TRUE(all_hatches(draw(scene, r)));
 }
 
 TEST(Stroke, AnArcThatMeetsItsNeighborTangentiallyIsWritten) {
@@ -554,7 +567,7 @@ TEST(Stroke, AClosedProfileMustMeetItselfAtTheJoinInModelUnits) {
     const GSHSCENE_Resource * st = scene.style(1.0, [&](GSHSCENE_Stroke_Style & s) { s.width_profile = prof; });
     scene.stroke(scene.polyline({P(0, 0), P(4, 0), P(4, 4), P(0, 4)}, true), st, Scene::solid(0, 0, 0), &m);
     Result r;
-    EXPECT_TRUE(draw(scene, r).empty());
+    EXPECT_TRUE(all_hatches(draw(scene, r)));
   }
 }
 
@@ -565,7 +578,7 @@ TEST(Stroke, AProfileJumpAndAProfileOnAnArcAreRefused) {
     const GSHSCENE_Resource * st = scene.style(2.0, [&](GSHSCENE_Stroke_Style & s) { s.width_profile = prof; });
     scene.stroke(scene.polyline({P(0, 0), P(10, 0)}), st, Scene::solid(0, 0, 0));
     Result r;
-    EXPECT_TRUE(draw(scene, r).empty());
+    EXPECT_TRUE(all_hatches(draw(scene, r)));
   }
   {
     Scene scene;
@@ -575,7 +588,7 @@ TEST(Stroke, AProfileJumpAndAProfileOnAnArcAreRefused) {
       gshgeom_path_arc_center_to(p, P(0, 0), 1.0, 1.0, 0.0, GSHGEOM_ANGLE_DEGREES, 0.0, 90.0, nullptr);
     }), st, Scene::solid(0, 0, 0));
     Result r;
-    EXPECT_TRUE(draw(scene, r).empty());
+    EXPECT_TRUE(all_hatches(draw(scene, r)));
   }
 }
 
@@ -606,17 +619,18 @@ TEST(Stroke, AnAnisotropicMapIsRefusedByThePlan) {
   gshgeom_map_scale(2, 2.0, 1.0, 1.0, &m);
   scene.stroke(scene.polyline({P(0, 0), P(4, 0)}), scene.style(1.0), Scene::solid(0, 0, 0), &m);
   Result r;
-  EXPECT_TRUE(draw(scene, r).empty());
-  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 1u);
+  EXPECT_TRUE(all_hatches(draw(scene, r)));
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 0u);
 }
 
 TEST(Stroke, StrictStopsAtTheRefusalTheSinkFindsAndWritesThePrefix) {
   Scene scene;
   scene.stroke(scene.polyline({P(0, 0), P(1, 0)}), scene.style(1.0), Scene::solid(0, 0, 0));
+  // A translucent stroke no polyline states: its expansion's pieces overlap, which a hatch cannot say under transparency.
   scene.stroke(scene.path([](GSHGEOM_Path * p) {
     gshgeom_path_move_to(p, P(0, 0));
     gshgeom_path_quadratic_to(p, P(5, 5), P(10, 0));
-  }), scene.style(1.0), Scene::solid(0, 0, 0));
+  }), scene.style(1.0), Scene::solid(0, 0, 0, 0.5));
   scene.stroke(scene.polyline({P(0, 3), P(1, 3)}), scene.style(1.0), Scene::solid(0, 0, 0));
   Result r;
   scene.close();
@@ -625,6 +639,10 @@ TEST(Stroke, StrictStopsAtTheRefusalTheSinkFindsAndWritesThePrefix) {
   std::vector<Tag> tags;
   ASSERT_TRUE(parse(r.bytes, tags));
   EXPECT_EQ(entities(tags).size(), 1u) << "the stroke before the refusal is in the document, the one after is not";
+  Result best;
+  render(scene, best);
+  EXPECT_EQ(best.result, GSHSCENE_OK);
+  EXPECT_EQ(count_entries(best.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 1u);
 }
 
 TEST(Stroke, AGroupOfOpacityOneIsTransparentAndItsStrokesAreWritten) {
@@ -689,7 +707,7 @@ TEST(Stroke, AnArcFollowedByALineIsCheckedAtItsEndTangent) {
     }), scene.style(1.0), Scene::solid(0, 0, 0));
     Result r;
     std::vector<Entity> e = draw(scene, r);
-    EXPECT_EQ(e.size(), tangent ? 1u : 0u) << (tangent ? "a line along the arc's end tangent" : "a line at a right angle to it");
+    EXPECT_EQ(e.size() == 1u && e[0].type == "LWPOLYLINE", tangent) << (tangent ? "a line along the arc's end tangent" : "a line at a right angle to it");
   }
 }
 
@@ -704,7 +722,8 @@ TEST(Stroke, APointDrawsNothingAndDoesNotRefuseTheRestOfTheStroke) {
   }), scene.style(1.0), Scene::solid(0, 0, 0));
   Result r;
   std::vector<Entity> e = draw(scene, r);
-  EXPECT_EQ(e.size(), 1u);
+  ASSERT_EQ(e.size(), 1u);
+  EXPECT_EQ(e[0].type, "LWPOLYLINE") << "a point beside a line is no reason to expand the line";
   EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 0u);
 }
 
@@ -739,7 +758,7 @@ TEST(Stroke, TheCornerWhereAClosedSubpathJoinsItselfIsChecked) {
   Scene scene;
   scene.stroke(scene.polyline({P(0, 0), P(10, 0), P(10, 3.6397023426620234)}, true), scene.style(1.0), Scene::solid(0, 0, 0));
   Result r;
-  EXPECT_TRUE(draw(scene, r).empty());
+  EXPECT_TRUE(all_hatches(draw(scene, r)));
 }
 
 TEST(Stroke, TheSameLayerIsOneRecordAndTheExtentsReachBothEnds) {
@@ -821,7 +840,7 @@ TEST(Stroke, TheCapsClaimExactlyWhatAPolylineStates) {
   ASSERT_EQ(gshscene_sink_caps(sink, &stream, &caps), GSHSCENE_OK);
   EXPECT_EQ(caps.stroke_native, GSHSCENE_STROKE_NATIVE_JOIN_MITER | GSHSCENE_STROKE_NATIVE_CAP_BUTT |
                 GSHSCENE_STROKE_NATIVE_WIDTH_LOCAL | GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH);
-  EXPECT_FALSE(caps.flags & GSHSCENE_CAP_STROKE_EXPAND) << "no expansion yet: a stroke the polyline cannot state is refused";
+  EXPECT_TRUE(caps.flags & GSHSCENE_CAP_STROKE_EXPAND) << "a stroke the polyline cannot state is expanded";
   EXPECT_EQ(caps.item_kinds, (1u << GSHSCENE_ITEM_GROUP_PUSH) | (1u << GSHSCENE_ITEM_GROUP_POP) | (1u << GSHSCENE_ITEM_INSTANCE) |
                 (1u << GSHSCENE_ITEM_STROKE) | (1u << GSHSCENE_ITEM_FILL));
   EXPECT_EQ(caps.composites, 1u << GSHSCENE_COMPOSITE_SRC_OVER);

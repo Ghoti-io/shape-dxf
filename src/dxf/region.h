@@ -59,8 +59,12 @@ typedef struct Gshdxf_Region {
  * Decide whether the loops of @p g, filled by @p rule, are exactly a HATCH's boundary; fills @p out with them (depth and
  * orientation) when they are.  Free @p out with ::gshdxf_region_free either way.
  */
+/** The flattening tolerance, as a fraction of the path's diagonal, a user's path is certified at. */
+#define GSHDXF_TAU_DEFAULT 0x1p-14
+/** The fraction for loops that are already polygons (an expansion's pieces): only a touch or a crossing matters. */
+#define GSHDXF_TAU_POLYGON 0x1p-40
 Gshdxf_Verdict gshdxf_region_analyze(Gshdxf_Region * out, const GSHSCENE_Allocator * alloc, const Gshdxf_Geom * g,
-    GSHGEOM_Fill_Rule rule);
+    GSHGEOM_Fill_Rule rule, double tau_ratio);
 void gshdxf_region_free(Gshdxf_Region * r);
 
 /** The HATCH entity: begin (the common tags and the pattern fields), one boundary path, end (the style and seed points). */

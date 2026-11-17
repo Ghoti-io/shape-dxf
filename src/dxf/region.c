@@ -29,7 +29,7 @@
  * immediately contains it (then the winding number at a point is 0 or one sign of 1 and "nonzero" is "odd").  This module
  * decides that, and says no (the item is refused, `REGION`) whenever it cannot prove it:
  *
- * - each loop is flattened at a tolerance `tau` of 2^-14 of the path's diagonal (lines are themselves; arcs by their angle;
+ * - each loop is flattened at a tolerance `tau` of 2^-14 of the path's diagonal (a parameter: an expansion's polygons use 2^-40) (lines are themselves; arcs by their angle;
  *   polynomial curves until their inner control points are within `tau` of the chord; rational curves at 128 uniform
  *   parameters, the one sampled case);
  * - two edges that are not neighbors in one loop must be farther apart than 4 `tau`.  Curves lie within `tau` of their
@@ -51,7 +51,6 @@
 
 #include <string.h>
 
-#define TAU_RATIO 0x1p-14
 #define MAX_EDGES 4096
 #define RATIONAL_SAMPLES 128
 #define PI 3.14159265358979323846
@@ -261,7 +260,7 @@ void gshdxf_region_free(Gshdxf_Region * r) {
 }
 
 Gshdxf_Verdict gshdxf_region_analyze(Gshdxf_Region * out, const GSHSCENE_Allocator * alloc, const Gshdxf_Geom * g,
-    GSHGEOM_Fill_Rule rule) {
+    GSHGEOM_Fill_Rule rule, double tau_ratio) {
   memset(out, 0, sizeof *out);
   out->alloc = alloc;
   if (g->sub_count == 0) {
@@ -306,7 +305,7 @@ Gshdxf_Verdict gshdxf_region_analyze(Gshdxf_Region * out, const GSHSCENE_Allocat
   if (!(diag > 0.0)) {
     return GSHDXF_REGION_EXACT; /* a point: nothing is covered */
   }
-  double tau = diag * TAU_RATIO;
+  double tau = diag * tau_ratio;
   double margin = 4.0 * tau;
 
   /* Every loop, flattened (closed implicitly, as a fill closes it). */

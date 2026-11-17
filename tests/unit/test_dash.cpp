@@ -248,12 +248,15 @@ TEST(Dash, ADotAZeroSpaceAndAPathScopeAreNotLinetypes) {
     scene.stroke(scene.polyline({P(0, 0), P(10, 0)}), dashed(scene, {0.0, 2.0}), Scene::solid(0, 0, 0));
     Result r;
     Doc d = draw(scene, r);
-    EXPECT_TRUE(d.ents.empty());
+    // Expanded instead: the dashes become outlines, hatches, and no linetype.
+    for (const Entity & e : d.ents) {
+      EXPECT_EQ(e.type, "HATCH");
+    }
     EXPECT_TRUE(linetypes(d.tags).empty());
-    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 1u);
+    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 0u);
   }
   {
-    // Dashes that continue across subpaths: the plan refuses them (not a native feature).
+    // Dashes that continue across subpaths are not a linetype: expanded.
     Scene scene;
     std::vector<double> dd = {2.0, 1.0};
     const GSHSCENE_Resource * st = scene.style(1.0, [&](GSHSCENE_Stroke_Style & s) {
@@ -264,8 +267,11 @@ TEST(Dash, ADotAZeroSpaceAndAPathScopeAreNotLinetypes) {
     scene.stroke(scene.polyline({P(0, 0), P(10, 0)}), st, Scene::solid(0, 0, 0));
     Result r;
     Doc d = draw(scene, r);
-    EXPECT_TRUE(d.ents.empty());
-    EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_STROKE_STYLE), 1u);
+    ASSERT_FALSE(d.ents.empty());
+    for (const Entity & e : d.ents) {
+      EXPECT_EQ(e.type, "HATCH");
+    }
+    EXPECT_TRUE(linetypes(d.tags).empty());
   }
 }
 
@@ -279,8 +285,8 @@ TEST(Dash, AStrokeThatIsRefusedLeavesNoLinetypeBehind) {
       Scene::solid(0, 0, 0));
   Result r;
   Doc d = draw(scene, r);
-  EXPECT_TRUE(d.ents.empty());
-  EXPECT_TRUE(linetypes(d.tags).empty()) << "the curve was refused and the point drew nothing: no linetype for either";
+  EXPECT_FALSE(d.ents.empty()) << "the curve is expanded";
+  EXPECT_TRUE(linetypes(d.tags).empty()) << "a curve is expanded and a point draws nothing: no linetype for either";
 }
 
 TEST(Dash, TheHandleSeedIsPastEveryHandleOfTheFile) {

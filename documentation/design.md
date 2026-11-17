@@ -1,8 +1,8 @@
 # Design
 
 **Status:** the document frame, the sink's caps and refusals, strokes written as `LWPOLYLINE`s (constant widths, width
-profiles and dashes), fills written as `HATCH` entities and hatch paints written as pattern hatches are implemented. The
-exact expansion of strokes a polyline cannot state, and complex linetypes, follow, each described below as it lands.
+profiles and dashes), strokes no polyline states (written as their expansion), fills written as `HATCH` entities and hatch
+paints written as pattern hatches are implemented. Complex linetypes follow, described below as they land.
 
 A writer sink of `shape-scene`'s sink contract: it receives a closed list's geometry in model space with its curves
 intact (S16), composes the maps itself and writes DXF entities, not pixels. What a DXF file can say, it says exactly.
@@ -88,11 +88,19 @@ the centerline and the two must agree to 1e-9. What no available reader draws, a
 how a wide polyline looks at a corner inside a dash or where a dash cuts a join: that rests on the format's rule for a
 linetype on a polyline, as the corner claim does.
 
-**What a polyline does not state is not written.** The planning pass refuses every stroke whose required features are
-not all native (round and bevel joins, round and square caps, dashes, device width, inside and outside alignment,
-anisotropic local width, degenerate dots) with `STROKE_STYLE`, and the sink refuses with the same reason a stroke whose
-geometry fails the tests above. The caps do not yet claim `STROKE_EXPAND`: the exact expansion of such a stroke into a
-filled outline is written once fills are (see the plan), and until then it is a refusal, never an approximation.
+**What a polyline does not state is expanded.** The caps claim `STROKE_EXPAND`. A stroke with a feature the polylines do
+not emit (round and bevel joins, round and square caps, dashes across subpaths, device width, alignment, an anisotropic
+pen, a dot), and a stroke whose geometry fails the tests above (a curve, a sharp corner, an arc off the tangent), is
+drawn as defined by its exact expansion (`src/dxf/expand.c`): shape-geometry expands it on a 26.6 lattice, the composed map
+scaled by the power of two that fits the stroke's extent in 2^22 lattice units (so a stroke 100000 units long keeps a
+precision of 1/2048 of a unit), the tolerance being the sink's (`GSHDXF_Config.tolerance`; curves are flattened here and
+nowhere else, as the expansion defines them), a device width and its dashes in CSS pixels of the target unit. The pieces
+overlap, which a HATCH cannot state (odd parity hollows an overlap); separate opaque hatches of one color can, so **each
+piece is one HATCH** of one polygonal loop, every one checked simple. A **translucent** stroke (overlaps would darken), an
+**inside or outside** alignment (a clip) and a piece not provably simple are refused, `REGION`; an expansion past a
+limit is `RESOURCE_LIMIT`. Nothing of a refused stroke is written. Oracle: round joins and caps, a cubic, dashes with
+round caps and a device width are read back through ezdxf (each hatch its own odd-parity fill, the drawing their union)
+against probes of the same expansion; the control moves one vertex and is rejected.
 
 ## Fills
 
