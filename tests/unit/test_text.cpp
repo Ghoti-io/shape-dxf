@@ -118,6 +118,11 @@ bool enter_comma_locale(std::string & old, std::string & dir) {
 }
 
 TEST(Text, TheSpellingIsTheSameInACommaLocale) {
+  if (std::getenv("GSHDXF_TEST_FOREIGN_LOCALES")) {
+    // A cross-target run under an emulator: the localedef on the path is the build host's and makes a locale file of its own byte
+    // order, which a big-endian target cannot load.  The host runs this test; the cross run names the skip.
+    GTEST_SKIP() << "the locale compiler is the build host's, not the target's";
+  }
   std::string old;
   std::string dir;
   bool comma = enter_comma_locale(old, dir);

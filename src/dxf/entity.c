@@ -59,10 +59,26 @@ GSHSCENE_Result gshdxf_run_layer(Gshdxf_Run * run, int32_t layer) {
   return GSHSCENE_OK;
 }
 
+/** Fold a 64-bit value into an FNV key as eight bytes, least significant first: the key, and the name made from it, must not depend on
+ *  the byte order of the host (S12), which hashing the object's own bytes would. */
+static uint64_t fnv_u64(uint64_t key, uint64_t v) {
+  unsigned char b[8];
+  for (int i = 0; i < 8; i++) {
+    b[i] = (unsigned char)(v >> (8 * i));
+  }
+  return gshdxf_fnv(key, b, sizeof b);
+}
+
+static uint64_t fnv_double(uint64_t key, double d) {
+  uint64_t bits;
+  memcpy(&bits, &d, sizeof bits);
+  return fnv_u64(key, bits);
+}
+
 GSHSCENE_Result gshdxf_run_pattern(Gshdxf_Run * run, const double * elements, size_t count, const char ** name) {
   uint64_t key = 0xcbf29ce484222325ull;
   for (size_t i = 0; i < count; i++) {
-    key = gshdxf_fnv(key, &elements[i], sizeof elements[i]);
+    key = fnv_double(key, elements[i]);
   }
   for (size_t i = 0; i < run->pattern_count; i++) {
     if (run->patterns[i].key == key && run->patterns[i].count == count &&
@@ -179,14 +195,13 @@ GSHSCENE_Result gshdxf_run_complex_pattern(Gshdxf_Run * run, const char * name, 
   key = gshdxf_fnv(key, name, strlen(name) + 1);
   for (size_t i = 0; i < count; i++) {
     const Gshdxf_Part * p = &parts[i];
-    int text = p->text;
-    key = gshdxf_fnv(key, &text, sizeof text);
-    key = gshdxf_fnv(key, &p->length, sizeof p->length);
-    key = gshdxf_fnv(key, &p->absolute, sizeof p->absolute);
-    key = gshdxf_fnv(key, &p->scale, sizeof p->scale);
-    key = gshdxf_fnv(key, &p->rotation, sizeof p->rotation);
-    key = gshdxf_fnv(key, &p->x, sizeof p->x);
-    key = gshdxf_fnv(key, &p->y, sizeof p->y);
+    key = fnv_u64(key, (uint64_t)(int64_t)p->text);
+    key = fnv_double(key, p->length);
+    key = fnv_u64(key, (uint64_t)(int64_t)p->absolute);
+    key = fnv_double(key, p->scale);
+    key = fnv_double(key, p->rotation);
+    key = fnv_double(key, p->x);
+    key = fnv_double(key, p->y);
     if (p->text) {
       key = gshdxf_fnv(key, p->string, strlen(p->string) + 1);
       key = gshdxf_fnv(key, style_names[i], strlen(style_names[i]) + 1);

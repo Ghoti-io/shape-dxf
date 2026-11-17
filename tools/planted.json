@@ -1869,7 +1869,7 @@
  {
   "id": "lt-reuse-key-absolute",
   "file": "dxf/entity.c",
-  "find": "    key = gshdxf_fnv(key, &p->absolute, sizeof p->absolute);\n",
+  "find": "    key = fnv_u64(key, (uint64_t)(int64_t)p->absolute);\n",
   "replace": "",
   "tests": [
    "testLinetype"
@@ -2377,6 +2377,24 @@
   "replace": "0.0, gr->glyphs[i].y, 0.0, &pre)",
   "tests": [
    "testFill"
+  ]
+ },
+ {
+  "id": "ent-fnv-byte-order-reversed",
+  "file": "dxf/entity.c",
+  "find": "b[i] = (unsigned char)(v >> (8 * i));",
+  "replace": "b[i] = (unsigned char)(v >> (8 * (7 - i)));",
+  "tests": [
+   "testDash"
+  ]
+ },
+ {
+  "id": "ent-fnv-half-the-bytes",
+  "file": "dxf/entity.c",
+  "find": "  for (int i = 0; i < 8; i++) {\n    b[i] = (unsigned char)(v >> (8 * i));",
+  "replace": "  for (int i = 0; i < 8; i++) {\n    b[i] = i < 4 ? (unsigned char)(v >> (8 * i)) : 0;",
+  "tests": [
+   "testDash"
   ]
  }
 ]

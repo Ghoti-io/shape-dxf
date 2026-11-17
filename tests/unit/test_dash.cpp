@@ -131,6 +131,7 @@ TEST(Dash, ADashArrayIsALinetypeInDxfUnitsAndTheEntityNamesIt) {
   EXPECT_EQ(d.ents[0].get(6), lt[0].name);
   EXPECT_EQ(lt[0].name.size(), 17u);
   EXPECT_EQ(lt[0].name[0], 'D');
+  EXPECT_EQ(lt[0].name, "D88CDDE920321BAB5") << "the name is the FNV-1a 64 of the elements' IEEE bits, least significant byte first, on every host";
   EXPECT_EQ(lt[0].count, "2");
   EXPECT_EQ(lt[0].elements, (std::vector<double>{12.0, -6.0}));
   EXPECT_DOUBLE_EQ(lt[0].total, 18.0);
