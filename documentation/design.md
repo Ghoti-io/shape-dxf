@@ -161,8 +161,9 @@ are not written. A plane has no boundary and is refused `REGION`.
 
 **Glyph runs.** A fill of a glyph run, from outlines or from a bound face whose font the caps accept (`GLYPHS_FROM_FONT`), is
 one region: its glyphs' outlines placed in the run's model space as one path, which is then filled exactly as a path is,
-under the fill's rule and map. Glyphs that overlap each other do not form simple loops, and the certification refuses the
-fill `REGION` like any other region it cannot prove; a glyph the face cannot give is left out and reported as a refused
+under the fill's rule and map. Glyphs that overlap each other do not form simple loops the certification can prove; under one **solid opaque** color painting
+them one over another gives the same picture as their union, so each glyph is then filled on its own (placed by its own map),
+and under a translucent or hatch paint, where the overlap would darken or double, the fill is refused `REGION`; a glyph the face cannot give is left out and reported as a refused
 `GLYPH_UNAVAILABLE` entry for that glyph, the rest of the run drawn. A stroke of a glyph run is still refused by the planning
 pass (`STROKE_CENTERLINE`): the caps do not claim `STROKE_RUNS`.
 

@@ -576,7 +576,7 @@ TEST(Fill, AGlyphRunUnderAMapIsPlacedByIt) {
 
 namespace {
 
-const GSHSCENE_Resource * font_run(Scene & scene, GSHSCENE_Test_Provider & tp, std::vector<uint32_t> ids, double size = 16.0) {
+const GSHSCENE_Resource * font_run(Scene & scene, GSHSCENE_Test_Provider & tp, std::vector<uint32_t> ids, double size = 16.0, double spacing = -1.0) {
   const GSHSCENE_Resource * face = gshscene_tp_face(scene.store, &tp, 0, 1, 0);
   EXPECT_NE(face, nullptr);
   scene.held.push_back(face);
@@ -587,7 +587,7 @@ const GSHSCENE_Resource * font_run(Scene & scene, GSHSCENE_Test_Provider & tp, s
     std::memset(&g, 0, sizeof g);
     g.id = id;
     g.x = x;
-    x += size;
+    x += spacing < 0.0 ? size : spacing;
     gl.push_back(g);
   }
   GSHSCENE_Glyph_Run run;
@@ -631,13 +631,51 @@ TEST(Fill, AGlyphRunWithCurvedOutlinesIsFilled) {
   EXPECT_EQ(e[0].get(91), "2") << "an outer loop and a hole";
 }
 
-TEST(Fill, GlyphsThatOverlapAreRefusedAsARegionTheLoopsCannotState) {
+TEST(Fill, OverlappingGlyphsInOneOpaqueColorAreFilledOneByOne) {
   Scene scene;
   const GSHSCENE_Resource * box = sq(scene, 0, 0, 4);
   scene.fill(outline_run(scene, {{box, P(0, 0)}, {box, P(2, 1)}}), NZ, Scene::solid(0, 0, 0));
   Result r;
-  EXPECT_TRUE(draw(scene, r).empty());
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 2u) << "painted one over the other, the same picture as their union";
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 0u);
+  EXPECT_DOUBLE_EQ(e[1].real(10, 1), 2.0) << "the second glyph is at its own position";
+  EXPECT_DOUBLE_EQ(e[1].real(20, 1), -1.0) << "placed before the target's y flip, not after it";
+}
+
+TEST(Fill, OverlappingGlyphsUnderATranslucentPaintAreRefused) {
+  Scene scene;
+  const GSHSCENE_Resource * box = sq(scene, 0, 0, 4);
+  scene.fill(outline_run(scene, {{box, P(0, 0)}, {box, P(2, 1)}}), NZ, Scene::solid(0, 0, 0, 0.5));
+  Result r;
+  EXPECT_TRUE(draw(scene, r).empty()) << "the overlap would darken";
   EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_REGION), 1u);
+}
+
+TEST(Fill, OverlappingGlyphsFromAFontAreEachPlacedByTheirOwnMap) {
+  GSHSCENE_Test_Provider tp;
+  std::memset(&tp, 0, sizeof tp);
+  gshscene_tp_reset(&tp);
+  Scene scene;
+  scene.fill(font_run(scene, tp, {1, 1}, 16.0, 2.0), NZ, Scene::solid(0, 0, 0));
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  ASSERT_EQ(e.size(), 2u);
+  double first = e[0].real(10, 1);
+  double second = e[1].real(10, 1);
+  EXPECT_NEAR(second - first, 2.0, 1e-9) << "the glyphs are two units apart";
+}
+
+TEST(Fill, OverlappingGlyphsFromAFontLeaveOutTheOneTheFaceCannotGive) {
+  GSHSCENE_Test_Provider tp;
+  std::memset(&tp, 0, sizeof tp);
+  gshscene_tp_reset(&tp);
+  Scene scene;
+  scene.fill(font_run(scene, tp, {1, 4, 1}, 16.0, 2.0), NZ, Scene::solid(0, 0, 0));
+  Result r;
+  std::vector<Entity> e = draw(scene, r);
+  EXPECT_EQ(e.size(), 2u);
+  EXPECT_EQ(count_entries(r.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_GLYPH_UNAVAILABLE), 1u);
 }
 
 TEST(Fill, AnEmptyGlyphRunDrawsNothing) {

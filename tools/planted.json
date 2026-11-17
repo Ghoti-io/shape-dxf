@@ -2261,8 +2261,8 @@
  {
   "id": "glyph-path-not-direct",
   "file": "dxf/sink.c",
-  "find": "  if (path) {\n    return fill_path(run, item, chain, count, path);",
-  "replace": "  if (0 && path) {\n    return fill_path(run, item, chain, count, path);",
+  "find": "  if (path) {\n    return fill_path(run, item, chain, count, path, NULL, NULL, NULL);",
+  "replace": "  if (0 && path) {\n    return fill_path(run, item, chain, count, path, NULL, NULL, NULL);",
   "tests": [
    "testFill",
    "testDocument",
@@ -2299,7 +2299,7 @@
  {
   "id": "glyph-fill-skipped",
   "file": "dxf/sink.c",
-  "find": "      r = fill_path(run, item, chain, count, owned);",
+  "find": "      r = fill_path(run, item, chain, count, owned, NULL, &deferred, &opaque);",
   "replace": "      r = GSHSCENE_OK;",
   "tests": [
    "testFill"
@@ -2314,5 +2314,69 @@
    "testFill"
   ],
   "equivalent": "a run past the geometry library's element limit is the only way here and a test would need millions of glyph elements; both reasons refuse the item whole and the fuzz target's limits do not reach it"
+ },
+ {
+  "id": "glyph-never-deferred",
+  "file": "dxf/sink.c",
+  "find": "if (deferred && v != GSHDXF_REGION_TOO_LARGE) {",
+  "replace": "if (0 && deferred && v != GSHDXF_REGION_TOO_LARGE) {",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-translucent-one-by-one",
+  "file": "dxf/sink.c",
+  "find": "r = opaque ? fill_glyphs(run, item, chain, count, &gr, notes) : refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);",
+  "replace": "r = fill_glyphs(run, item, chain, count, &gr, notes);",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-opaque-never",
+  "file": "dxf/sink.c",
+  "find": "*opaque = !hatched && color.alpha == 255;",
+  "replace": "*opaque = 0;",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-pre-ignored",
+  "file": "dxf/sink.c",
+  "find": "if (pre && gshgeom_map_compose(&composed, pre, &placed) != GSHGEOM_OK) {",
+  "replace": "if (0 && pre && gshgeom_map_compose(&composed, pre, &placed) != GSHGEOM_OK) {",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-pre-order",
+  "file": "dxf/sink.c",
+  "find": "gshgeom_map_compose(&composed, pre, &placed)",
+  "replace": "gshgeom_map_compose(pre, &composed, &placed)",
+  "tests": [
+   "testFill"
+  ]
+ },
+ {
+  "id": "glyph-noted-drawn",
+  "file": "dxf/sink.c",
+  "find": "    if (notes[i].reason != 0) {\n      continue;\n    }",
+  "replace": "    if (0) {\n      continue;\n    }",
+  "tests": [
+   "testFill"
+  ],
+  "equivalent": "a glyph the face cannot give comes back from gshscene_glyph_outline as no path with its note, and the next test, `!owned`, leaves it out too; the note test only saves the call"
+ },
+ {
+  "id": "glyph-outline-translate-x",
+  "file": "dxf/sink.c",
+  "find": "gr->glyphs[i].x, gr->glyphs[i].y, 0.0, &pre)",
+  "replace": "0.0, gr->glyphs[i].y, 0.0, &pre)",
+  "tests": [
+   "testFill"
+  ]
  }
 ]

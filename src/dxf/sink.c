@@ -201,8 +201,13 @@ static GSHSCENE_Result stroke_unit(Gshdxf_Run * run, const GSHSCENE_Item * item,
  * A fill: a HATCH whose loops are the path's subpaths, when that is exactly the region the fill covers (region.c), else
  * refused (`REGION`): never written as the wrong region.
  */
+/**
+ * Fill @p path under the item.  @p pre, when not NULL, places the path before the item's own maps (a glyph's place in its run).
+ * @p deferred, when not NULL, is for a caller with something else to try: a region that cannot be proved is then not refused, but
+ * @p *deferred is set and nothing is written; @p opaque (when not NULL) receives whether the color is opaque and the paint solid.
+ */
 static GSHSCENE_Result fill_path(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count,
-    const GSHGEOM_Path * path) {
+    const GSHGEOM_Path * path, const GSHGEOM_Map * pre, int * deferred, int * opaque) {
   int hatched = item->paint.kind == GSHSCENE_PAINT_HATCH;
   GSHSCENE_Reason notice = hatched ? gshscene_hatch_notice(item, run->maps, count - 1, &run->job->target.map)
                                    : gshscene_paint_notice(item, run->maps, count - 1, &run->job->target.map);
@@ -238,8 +243,16 @@ static GSHSCENE_Result fill_path(Gshdxf_Run * run, const GSHSCENE_Item * item, c
       return r == GSHSCENE_ERR_OOM ? r : refuse_here(run, item, chain, count, GSHSCENE_REASON_PALETTE_ENTRY);
     }
   }
+  if (opaque) {
+    *opaque = !hatched && color.alpha == 255;
+  }
+  GSHGEOM_Map placed = composed;
+  if (pre && gshgeom_map_compose(&composed, pre, &placed) != GSHGEOM_OK) {
+    gshdxf_hatch_def_free(&run->sink->alloc, &def);
+    return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+  }
   Gshdxf_Geom g;
-  r = gshdxf_geom_build(&g, &run->sink->alloc, path, &composed);
+  r = gshdxf_geom_build(&g, &run->sink->alloc, path, &placed);
   if (r != GSHSCENE_OK) {
     gshdxf_hatch_def_free(&run->sink->alloc, &def);
     return r == GSHSCENE_ERR_LIMIT ? refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT) : r;
@@ -260,6 +273,10 @@ static GSHSCENE_Result fill_path(Gshdxf_Run * run, const GSHSCENE_Item * item, c
     gshdxf_region_free(&region);
     gshdxf_geom_free(&g);
     gshdxf_hatch_def_free(&run->sink->alloc, &def);
+    if (deferred && v != GSHDXF_REGION_TOO_LARGE) {
+      *deferred = 1;
+      return GSHSCENE_OK;
+    }
     return refuse_here(run, item, chain, count,
         v == GSHDXF_REGION_TOO_LARGE ? GSHSCENE_REASON_RESOURCE_LIMIT : GSHSCENE_REASON_REGION);
   }
@@ -297,6 +314,52 @@ static GSHSCENE_Result fill_path(Gshdxf_Run * run, const GSHSCENE_Item * item, c
   return r;
 }
 
+/** The glyphs of a run, each filled on its own (the notes name the ones the face could not give, which are left out). */
+static GSHSCENE_Result fill_glyphs(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count,
+    const GSHSCENE_Glyph_Run * gr, const GSHSCENE_Glyph_Note * notes) {
+  const GSHSCENE_Allocator * a = &run->sink->alloc;
+  GSHGEOM_Map identity;
+  if (gshgeom_map_identity(2, &identity) != GSHGEOM_OK) {
+    return GSHSCENE_ERR_INTERNAL;
+  }
+  GSHSCENE_Result r = GSHSCENE_OK;
+  for (size_t i = 0; i < gr->glyph_count && r == GSHSCENE_OK; i++) {
+    if (notes[i].reason != 0) {
+      continue;
+    }
+    GSHGEOM_Map pre;
+    GSHGEOM_Path * owned = NULL;
+    const GSHGEOM_Path * path = NULL;
+    if (gr->source == GSHSCENE_GLYPHS_FROM_OUTLINES) {
+      path = gr->glyphs[i].outline ? gshscene_resource_path(gr->glyphs[i].outline) : NULL;
+      if (!path) {
+        continue; /* a glyph with no outline draws nothing */
+      }
+      if (gshgeom_map_translate(2, gr->glyphs[i].x, gr->glyphs[i].y, 0.0, &pre) != GSHGEOM_OK) {
+        return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+      }
+    } else {
+      GSHSCENE_Glyph_Note note;
+      memset(&note, 0, sizeof note);
+      r = gshscene_glyph_outline(item->resource, i, a, NULL, &owned, &note);
+      if (r != GSHSCENE_OK) {
+        return r == GSHSCENE_ERR_LIMIT ? refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT) : r;
+      }
+      if (!owned) {
+        continue;
+      }
+      path = owned;
+      if (gshscene_glyph_map(item->resource, &identity, i, &pre) != GSHSCENE_OK) {
+        gshgeom_path_destroy(owned);
+        return refuse_here(run, item, chain, count, GSHSCENE_REASON_RESOURCE_LIMIT);
+      }
+    }
+    r = fill_path(run, item, chain, count, path, &pre, NULL, NULL);
+    gshgeom_path_destroy(owned);
+  }
+  return r;
+}
+
 /**
  * A fill: of a path, or of a glyph run, which is one region (shape-scene's glyph.h: the run's outlines placed in its model space, as one
  * path) and so is filled as that path is, its notes reported glyph by glyph.  A plane has no boundary: it is no set of loops.
@@ -304,7 +367,7 @@ static GSHSCENE_Result fill_path(Gshdxf_Run * run, const GSHSCENE_Item * item, c
 static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, const size_t * chain, size_t count) {
   const GSHGEOM_Path * path = gshscene_resource_path(item->resource);
   if (path) {
-    return fill_path(run, item, chain, count, path);
+    return fill_path(run, item, chain, count, path, NULL, NULL, NULL);
   }
   if (gshscene_resource_kind(item->resource) != GSHSCENE_RESOURCE_GLYPH_RUN) {
     return refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);
@@ -328,10 +391,18 @@ static GSHSCENE_Result fill_unit(Gshdxf_Run * run, const GSHSCENE_Item * item, c
             chain, count, i);
       }
     }
+    int deferred = 0;
+    int opaque = 0;
     if (r == GSHSCENE_OK) {
-      r = fill_path(run, item, chain, count, owned);
+      r = fill_path(run, item, chain, count, owned, NULL, &deferred, &opaque);
     }
     gshgeom_path_destroy(owned);
+    if (r == GSHSCENE_OK && deferred) {
+      /* The glyphs, put together, are not loops the writer can prove.  Painted one over another in one solid opaque color they
+       * give the same picture as their union, so each glyph is filled on its own; a translucent paint would darken where they
+       * overlap, and that is refused. */
+      r = opaque ? fill_glyphs(run, item, chain, count, &gr, notes) : refuse_here(run, item, chain, count, GSHSCENE_REASON_REGION);
+    }
   } else if (gres == GSHSCENE_ERR_OOM) {
     r = GSHSCENE_ERR_OOM;
   } else if (gres == GSHSCENE_ERR_LIMIT) {
