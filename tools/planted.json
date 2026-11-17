@@ -689,8 +689,8 @@
  {
   "id": "snk-no-profile-claim",
   "file": "dxf/sink.c",
-  "find": "GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH;",
-  "replace": "GSHSCENE_STROKE_NATIVE_DASH;",
+  "find": "GSHSCENE_STROKE_NATIVE_WIDTH_PROFILE | GSHSCENE_STROKE_NATIVE_DASH |",
+  "replace": "GSHSCENE_STROKE_NATIVE_DASH |",
   "tests": [
    "testStroke"
   ]
@@ -1143,7 +1143,7 @@
  {
   "id": "dsh-trunc-empty",
   "file": "dxf/stroke.c",
-  "find": "  if (written == 0) {\n    gshdxf_run_pattern_truncate(run, pattern_mark); /* a stroke of points writes nothing, and no linetype */\n  }",
+  "find": "  if (written == 0) {\n    gshdxf_run_pattern_truncate(run, pattern_mark); /* a stroke of points writes nothing, and no linetype */\n    gshdxf_run_style_truncate(run, style_mark);\n  }",
   "replace": "",
   "tests": [
    "testDash"
@@ -1188,7 +1188,7 @@
  {
   "id": "doc-handleseed",
   "file": "dxf/doc.c",
-  "find": "doc->next_handle + doc->layer_count + doc->pattern_count);",
+  "find": "doc->next_handle + doc->layer_count + doc->pattern_count + doc->style_count);",
   "replace": "doc->next_handle);",
   "tests": [
    "testDash"
@@ -1197,8 +1197,8 @@
  {
   "id": "doc-ltype-total",
   "file": "dxf/doc.c",
-  "find": "      total += p->elements[k] < 0.0 ? -p->elements[k] : p->elements[k];",
-  "replace": "      total += p->elements[k];",
+  "find": "      double len = p->parts ? p->parts[k].length : p->elements[k];\n      total += len < 0.0 ? -len : len;",
+  "replace": "      double len = p->parts ? p->parts[k].length : p->elements[k];\n      total += len;",
   "tests": [
    "testDash"
   ]
@@ -1226,8 +1226,8 @@
  {
   "id": "doc-ltype-72",
   "file": "dxf/doc.c",
-  "find": "    gshdxf_tag_int(b, 72, 65);\n    gshdxf_tag_int(b, 73, (long long)p->count);",
-  "replace": "    gshdxf_tag_int(b, 72, 64);\n    gshdxf_tag_int(b, 73, (long long)p->count);",
+  "find": "    gshdxf_tag_int(b, 72, 65);\n    gshdxf_tag_int(b, 73, (long long)count);",
+  "replace": "    gshdxf_tag_int(b, 72, 64);\n    gshdxf_tag_int(b, 73, (long long)count);",
   "tests": [
    "testDash"
   ],
