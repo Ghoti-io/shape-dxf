@@ -245,7 +245,7 @@ TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cfla
 # check-symbols is right to reject in a shipping library.
 PLANT_JOBS ?= 4
 
-TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-planted check-oracle check-fuzz-corpus fuzz-replay run-examples
+TEST_GATES ?= check-symbols check-aliasing check-stamps check-fp-contract check-edges check-libm check-no-x87 check-gates check-planted check-oracle check-fuzz-corpus fuzz-replay run-examples check-sanitizer-build
 
 VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=definite,indirect,possible --track-origins=yes --error-exitcode=1 --suppressions=tests/valgrind.supp
 
@@ -374,6 +374,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: run-examples
 .PHONY: check-fp-contract check-edges check-libm check-no-x87 check-gates libver-gen
 .PHONY: check-planted check-oracle test-tsan
+.PHONY: check-sanitizer-build
 .PHONY: all install test test-quiet test-asan test-valgrind test-valgrind-quiet test-watch uninstall watch
 .PHONY: all-debug install-debug test-debug test-valgrind-debug test-watch-debug uninstall-debug watch-debug
 
@@ -705,6 +706,28 @@ TSAN_FLAGS := -fsanitize=thread -fno-omit-frame-pointer -g -O1
 
 test-tsan: ## Build with ThreadSanitizer and run the tests
 	@$(MAKE) --no-print-directory test-asan ASAN_BUILD_DIR=./build/$(BUILD)-tsan ASAN_UBSAN_FLAGS='$(TSAN_FLAGS)' ASAN_RUNTIME= SAN_LABEL=TSan
+
+# The sanitizer trees are built with their own flags (-O1 and the
+# instrumentation: ASan+UBSan in build/<BUILD>-asan, ThreadSanitizer in
+# build/<BUILD>-tsan), and with -Werror a warning that only those flags raise
+# fails test-asan or test-tsan while `make test` passes. Nothing else built
+# those trees, so such a warning went unseen until someone ran the sanitizer
+# target. So `make test` builds every test program in both trees (library
+# objects, test objects and the link) without running them: running is
+# test-asan's and test-tsan's job. The TSan tree is the ASan rules with the
+# sanitizer swapped, so it is built the way test-tsan builds it, by the same
+# sub-make; its programs link against the ordinary installed dependencies.
+# Linux only, where both sanitizers are part of the toolchain.
+check-sanitizer-build: ## Fail if the ASan+UBSan or ThreadSanitizer test programs stop building
+ifeq ($(OS_NAME), Linux)
+check-sanitizer-build: $(ASAN_TEST_EXECUTABLES)
+	@printf 'The $(SAN_LABEL) test programs build.\n'
+ifneq ($(SAN_LABEL),TSan)
+	@$(MAKE) --no-print-directory check-sanitizer-build ASAN_BUILD_DIR=./build/$(BUILD)-tsan ASAN_UBSAN_FLAGS='$(TSAN_FLAGS)' ASAN_RUNTIME= SAN_LABEL=TSan
+endif
+else
+	@printf 'check-sanitizer-build: skipped (Linux only)\n'
+endif
 
 ####################################################################
 # Install
