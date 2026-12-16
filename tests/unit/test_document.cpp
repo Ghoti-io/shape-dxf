@@ -378,3 +378,35 @@ int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST(Document, AProjectiveItemIsRefusedByThePlanAsAnItemKindAndItsNeighboursAreDrawn) {
+  /* a writer that does not claim the projective capability: the plan refuses the item whole (PROJECTIVE) and the writer never meets it */
+  Scene scene;
+  GSHSCENE_List * inner = nullptr;
+  ASSERT_EQ(gshscene_list_create(nullptr, nullptr, scene.store, &inner), GSHSCENE_OK);
+  GSHSCENE_Paint black = Scene::solid(0, 0, 0);
+  ASSERT_EQ(gshscene_list_stroke(inner, scene.polyline({P(0, 0), P(1, 0)}), scene.style(1.0), nullptr, &black, 0, 0.0), GSHSCENE_OK);
+  ASSERT_EQ(gshscene_list_close(inner), GSHSCENE_OK);
+  const GSHSCENE_Resource * pic = nullptr;
+  ASSERT_EQ(gshscene_store_intern_picture(scene.store, inner, &pic), GSHSCENE_OK);
+  scene.held.push_back(pic);
+  gshscene_list_destroy(inner);
+  const int32_t window[4] = {0, 0, 4, 4};
+  const double h[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  const double poly[8] = {0, 0, 4, 0, 4, 4, 0, 4};
+  ASSERT_EQ(gshscene_list_projective(scene.list, pic, window, h, poly, 4, GSHSCENE_IMAGE_FILTER_LINEAR, GSHSCENE_IMAGE_FILTER_AREA, 0, 0.0),
+      GSHSCENE_OK);
+  scene.stroke(scene.polyline({P(0, 0), P(2, 0)}), scene.style(1.0), Scene::solid(0, 0, 0));
+  scene.close();
+  Result best;
+  render(scene, best);
+  EXPECT_EQ(best.result, GSHSCENE_OK);
+  EXPECT_EQ(count_entries(best.report, GSHSCENE_ENTRY_REFUSED, GSHSCENE_REASON_PROJECTIVE), 1u);
+  std::vector<Tag> tags;
+  ASSERT_TRUE(parse(best.bytes, tags));
+  EXPECT_EQ(entity_names(tags).size(), 1u) << "the stroke after it is drawn";
+  Result strict;
+  render(scene, strict, GSHSCENE_UNIT_MILLIMETER, GSHSCENE_RENDER_STRICT);
+  EXPECT_EQ(strict.result, GSHSCENE_ERR_REFUSED);
+  EXPECT_EQ(strict.writes, 0);
+}
